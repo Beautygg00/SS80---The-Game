@@ -18,11 +18,11 @@ export class BootScene extends Phaser.Scene {
       color: '#e8c170',
     }).setOrigin(0.5);
 
-    this.load.spritesheet('ale',    '/sprites/Ale.png',    { frameWidth: 48, frameHeight: 48 });
-    this.load.spritesheet('tonino', '/sprites/Tonino.png', { frameWidth: 48, frameHeight: 48 });
-    this.load.spritesheet('juan',   '/sprites/Juan.png',   { frameWidth: 48, frameHeight: 48 });
-    this.load.spritesheet('nick',   '/sprites/Nick.png',   { frameWidth: 48, frameHeight: 48 });
-    this.load.spritesheet('gabri',  '/sprites/Gabri.png',  { frameWidth: 48, frameHeight: 48 });
+    this.load.spritesheet('ale',    'sprites/Ale.png',    { frameWidth: 48, frameHeight: 48 });
+    this.load.spritesheet('tonino', 'sprites/Tonino.png', { frameWidth: 48, frameHeight: 48 });
+    this.load.spritesheet('juan',   'sprites/Juan.png',   { frameWidth: 48, frameHeight: 48 });
+    this.load.spritesheet('nick',   'sprites/Nick.png',   { frameWidth: 48, frameHeight: 48 });
+    this.load.spritesheet('gabri',  'sprites/Gabri.png',  { frameWidth: 48, frameHeight: 48 });
   }
 
   create() {
