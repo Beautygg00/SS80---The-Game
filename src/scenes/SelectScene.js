@@ -47,14 +47,17 @@ export class SelectScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     // Back button (mobile-friendly!)
-    const backBtn = this.add.rectangle(64, 40, 94, 34, 0x1e293b)
-      .setStrokeStyle(2, 0x64748b)
-      .setInteractive({ useHandCursor: true });
-    this.add.text(64, 40, '◀ BACK', {
+    const backBtn = this.add.rectangle(70, 40, 114, 42, 0x1e293b)
+      .setStrokeStyle(2, 0xf5a623)
+      .setInteractive({ useHandCursor: true })
+      .setDepth(20);
+    this.add.text(70, 40, '◀ BACK', {
       fontFamily: '"Press Start 2P", monospace',
-      fontSize: '9px',
-      color: '#e2e8f0',
-    }).setOrigin(0.5);
+      fontSize: '10px',
+      color: '#fde68a',
+    }).setOrigin(0.5).setDepth(21);
+    backBtn.on('pointerover', () => backBtn.setFillStyle(0x334155));
+    backBtn.on('pointerout', () => backBtn.setFillStyle(0x1e293b));
     backBtn.on('pointerdown', () => {
       if (this.transitioning) return;
       SoundFX.playMenuMove();

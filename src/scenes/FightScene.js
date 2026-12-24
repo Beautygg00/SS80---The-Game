@@ -69,8 +69,8 @@ export class FightScene extends Phaser.Scene {
     this.superFreezeMs = 0;
     this.showHitboxes = false;
     this.isPaused = false;
-    this.pauseContainer = null;
-    this.matchOverContainer = null;
+    this.pauseItems = [];
+    this.matchOverItems = [];
 
     // Delayed white damage trail values
     this.p1TrailHp = GAME_CONFIG.MAX_HP;
@@ -268,6 +268,26 @@ export class FightScene extends Phaser.Scene {
       stroke: '#000000',
       strokeThickness: 5,
     }).setOrigin(0.5), 105);
+
+    // Clickable MENU button right under timer (works on desktop & mobile!)
+    const hudMenuBtn = hud(
+      this.add.rectangle(cx, 88, 72, 20, 0x0f172a, 0.92)
+        .setStrokeStyle(1.5, 0x94a3b8)
+        .setInteractive({ useHandCursor: true }),
+      106
+    );
+    hud(this.add.text(cx, 88, '❚❚ MENU', {
+      fontFamily: '"Press Start 2P", monospace',
+      fontSize: '7px',
+      color: '#e2e8f0',
+    }).setOrigin(0.5), 107);
+    hudMenuBtn.on('pointerover', () => hudMenuBtn.setStrokeStyle(2, 0xfbbf24));
+    hudMenuBtn.on('pointerout', () => hudMenuBtn.setStrokeStyle(1.5, 0x94a3b8));
+    hudMenuBtn.on('pointerdown', () => {
+      SoundFX.playMenuMove();
+      if (this.phase === 'match_over') this._goToSelect();
+      else this._togglePause();
+    });
 
     // ── Nameplates & Round Win Pips ──────────────────────────────────────────
     hud(this.add.rectangle(p1LeftEdge + 115, 63, 230, 20, 0x090d1c, 0.92).setStrokeStyle(2, 0xf5a623), 101);
@@ -744,8 +764,11 @@ export class FightScene extends Phaser.Scene {
     const hitX = (Math.max(hitbox.x, hurtbox.x) + Math.min(hitbox.x + hitbox.w, hurtbox.x + hurtbox.w)) / 2;
     const hitY = (Math.max(hitbox.y, hurtbox.y) + Math.min(hitbox.y + hitbox.h, hurtbox.y + hurtbox.h)) / 2;
 
+    const cpuMult = this.ai && attacker === this.p2 ? this.ai.getDamageMultiplier() : 1;
+    const scaledDmg = Math.max(1, Math.round(move.damage * cpuMult));
+
     const result = defender.receiveHit({
-      damage: move.damage,
+      damage: scaledDmg,
       chipDamage: move.chipDamage,
       knockback: isFinalMulti && move.finalKnockback ? move.finalKnockback : move.knockback,
       launchY: isFinalMulti && move.finalLaunchY ? move.finalLaunchY : (move.launchY || 0),
@@ -790,8 +813,10 @@ export class FightScene extends Phaser.Scene {
       const hBox = target.getHurtbox();
 
       if (rectsOverlap(pBox, hBox)) {
+        const cpuMult = this.ai && proj.owner === this.p2 ? this.ai.getDamageMultiplier() : 1;
+        const scaledProjDmg = Math.max(1, Math.round(proj.damage * cpuMult));
         const result = target.receiveHit({
-          damage: proj.damage,
+          damage: scaledProjDmg,
           chipDamage: proj.chipDamage,
           knockback: proj.knockback,
           hitstunMs: proj.hitstunMs,
@@ -887,58 +912,70 @@ export class FightScene extends Phaser.Scene {
     this.phase = 'match_over';
     TouchControls.hide();
     SoundFX.stopBGM();
+    this._clearOverlay(this.matchOverItems);
+    this.matchOverItems = [];
     const { VIEW_W, VIEW_H } = GAME_CONFIG;
+    const ui = (obj, depth = 160) => {
+      obj.setScrollFactor(0).setDepth(depth);
+      this.matchOverItems.push(obj);
+      return obj;
+    };
 
-    const c = this.add.container(0, 0).setScrollFactor(0).setDepth(160);
-    const dim = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x020617, 0.78);
-    const panel = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 560, 360, 0x0f172a, 0.96)
-      .setStrokeStyle(4, winner.charDef.accentColor);
+    ui(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x020617, 0.80).setInteractive(), 160);
+    ui(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 580, 370, 0x0f172a, 0.97)
+      .setStrokeStyle(4, winner.charDef.accentColor), 161);
 
-    const portrait = this.add.image(VIEW_W / 2 - 155, VIEW_H / 2 - 22, winner.charDef.portraitKey)
-      .setDisplaySize(168, 168);
-    const pFrame = this.add.rectangle(VIEW_W / 2 - 155, VIEW_H / 2 - 22, 174, 174, 0, 0)
-      .setStrokeStyle(3, 0xfbbf24);
+    ui(this.add.image(VIEW_W / 2 - 160, VIEW_H / 2 - 28, winner.charDef.portraitKey)
+      .setDisplaySize(168, 168), 162);
+    ui(this.add.rectangle(VIEW_W / 2 - 160, VIEW_H / 2 - 28, 174, 174, 0, 0)
+      .setStrokeStyle(3, 0xfbbf24), 163);
 
-    const winHeader = this.add.text(VIEW_W / 2 + 78, VIEW_H / 2 - 86, `${winner.charDef.name} WINS!`, {
+    ui(this.add.text(VIEW_W / 2 + 82, VIEW_H / 2 - 90, `${winner.charDef.name} WINS!`, {
       fontFamily: '"Russo One", sans-serif',
       fontSize: '40px',
       color: '#fde047',
       stroke: '#000000',
       strokeThickness: 7,
-    }).setOrigin(0.5);
+    }).setOrigin(0.5), 163);
 
-    const sub = this.add.text(VIEW_W / 2 + 78, VIEW_H / 2 - 42, `${winner.charDef.title}  •  SCORE ${this.p1Rounds} - ${this.p2Rounds}`, {
+    ui(this.add.text(VIEW_W / 2 + 82, VIEW_H / 2 - 46, `${winner.charDef.title}  •  SCORE ${this.p1Rounds} - ${this.p2Rounds}`, {
       fontFamily: '"Press Start 2P", monospace',
       fontSize: '9px',
       color: '#cbd5e1',
-    }).setOrigin(0.5);
+    }).setOrigin(0.5), 163);
 
     const quote = winner.charDef.id === 'nick'
       ? '"€40 for the belt. Cash only."'
       : '"Keep 2 meters back! Sanitized!"';
-    const quoteTxt = this.add.text(VIEW_W / 2 + 78, VIEW_H / 2 + 4, quote, {
+    ui(this.add.text(VIEW_W / 2 + 82, VIEW_H / 2 + 2, quote, {
       fontFamily: '"Press Start 2P", monospace',
       fontSize: '8px',
       color: winner.charDef.accentHex,
       align: 'center',
-      wordWrap: { width: 250 },
-    }).setOrigin(0.5);
+      wordWrap: { width: 255 },
+    }).setOrigin(0.5), 163);
 
     const makeBtn = (x, y, w, label, fill, cb) => {
-      const b = this.add.rectangle(x, y, w, 40, fill).setStrokeStyle(2, 0xffffff).setInteractive({ useHandCursor: true });
-      const t = this.add.text(x, y, label, {
+      const b = ui(
+        this.add.rectangle(x, y, w, 44, fill)
+          .setStrokeStyle(2, 0xffffff)
+          .setInteractive({ useHandCursor: true }),
+        165
+      );
+      ui(this.add.text(x, y, label, {
         fontFamily: '"Press Start 2P", monospace',
         fontSize: '10px',
         color: fill === 0xf5a623 ? '#0f172a' : '#f8fafc',
-      }).setOrigin(0.5);
+      }).setOrigin(0.5), 166);
+      b.on('pointerover', () => b.setStrokeStyle(3, 0xfde047));
+      b.on('pointerout', () => b.setStrokeStyle(2, 0xffffff));
       b.on('pointerdown', () => {
         SoundFX.playMenuSelect();
         cb();
       });
-      return [b, t];
     };
 
-    const btn1 = makeBtn(VIEW_W / 2 - 140, VIEW_H / 2 + 118, 220, 'REMATCH [ENTER]', 0xf5a623, () => {
+    makeBtn(VIEW_W / 2 - 145, VIEW_H / 2 + 106, 230, 'REMATCH [ENTER]', 0xf5a623, () => {
       this.scene.restart({
         mode: this.mode,
         p1Char: this.p1CharId,
@@ -947,12 +984,13 @@ export class FightScene extends Phaser.Scene {
       });
     });
 
-    const btn2 = makeBtn(VIEW_W / 2 + 125, VIEW_H / 2 + 118, 240, 'SELECT FIGHTER', 0x1e293b, () => {
+    makeBtn(VIEW_W / 2 + 135, VIEW_H / 2 + 106, 240, 'SELECT FIGHTER', 0x1e293b, () => {
       this._goToSelect();
     });
 
-    c.add([dim, panel, portrait, pFrame, winHeader, sub, quoteTxt, ...btn1, ...btn2]);
-    this.matchOverContainer = c;
+    makeBtn(VIEW_W / 2, VIEW_H / 2 + 158, 220, 'TITLE SCREEN', 0x0f172a, () => {
+      this._goToTitle();
+    });
 
     this.input.keyboard.once('keydown-ENTER', () => {
       if (this.phase === 'match_over') {
@@ -967,61 +1005,87 @@ export class FightScene extends Phaser.Scene {
     });
   }
 
+  _clearOverlay(list) {
+    if (!list) return;
+    list.forEach((obj) => {
+      if (obj && obj.destroy) obj.destroy();
+    });
+  }
+
   _togglePause() {
+    if (this.phase === 'match_over') return;
     this.isPaused = !this.isPaused;
     if (!this.isPaused) {
-      if (this.pauseContainer) {
-        this.pauseContainer.destroy();
-        this.pauseContainer = null;
-      }
+      this._clearOverlay(this.pauseItems);
+      this.pauseItems = [];
       if (TouchControls.isTouchDevice) TouchControls.setVisible(true);
       return;
     }
     TouchControls.hide();
+    this._clearOverlay(this.pauseItems);
+    this.pauseItems = [];
 
     const { VIEW_W, VIEW_H } = GAME_CONFIG;
-    const c = this.add.container(0, 0).setScrollFactor(0).setDepth(170);
-    const dim = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x020617, 0.72);
-    const box = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 360, 270, 0x0f172a, 0.96).setStrokeStyle(3, 0xf5a623);
-    const hdr = this.add.text(VIEW_W / 2, VIEW_H / 2 - 86, 'PAUSED', {
+    const ui = (obj, depth = 170) => {
+      obj.setScrollFactor(0).setDepth(depth);
+      this.pauseItems.push(obj);
+      return obj;
+    };
+
+    ui(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x020617, 0.76).setInteractive(), 170);
+    ui(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 380, 310, 0x0f172a, 0.97).setStrokeStyle(3, 0xf5a623), 171);
+    ui(this.add.text(VIEW_W / 2, VIEW_H / 2 - 104, 'PAUSED', {
       fontFamily: '"Russo One", sans-serif',
       fontSize: '34px',
       color: '#fde047',
-    }).setOrigin(0.5);
+    }).setOrigin(0.5), 172);
 
-    const makeBtn = (y, label, cb) => {
-      const b = this.add.rectangle(VIEW_W / 2, y, 250, 40, 0x1e293b).setStrokeStyle(2, 0x94a3b8).setInteractive({ useHandCursor: true });
-      const t = this.add.text(VIEW_W / 2, y, label, {
+    const makeBtn = (y, label, fill, cb) => {
+      const b = ui(
+        this.add.rectangle(VIEW_W / 2, y, 270, 44, fill)
+          .setStrokeStyle(2, 0x94a3b8)
+          .setInteractive({ useHandCursor: true }),
+        173
+      );
+      ui(this.add.text(VIEW_W / 2, y, label, {
         fontFamily: '"Press Start 2P", monospace',
         fontSize: '10px',
-        color: '#f8fafc',
-      }).setOrigin(0.5);
+        color: fill === 0xf5a623 ? '#0f172a' : '#f8fafc',
+      }).setOrigin(0.5), 174);
       b.on('pointerover', () => b.setStrokeStyle(3, 0xfbbf24));
       b.on('pointerout', () => b.setStrokeStyle(2, 0x94a3b8));
       b.on('pointerdown', () => {
         SoundFX.playMenuSelect();
         cb();
       });
-      return [b, t];
     };
 
-    const items = [
-      ...makeBtn(VIEW_H / 2 - 20, 'RESUME [ESC]', () => this._togglePause()),
-      ...makeBtn(VIEW_H / 2 + 34, 'CHARACTER SELECT', () => this._goToSelect()),
-      ...makeBtn(VIEW_H / 2 + 88, 'TITLE SCREEN', () => {
-        SoundFX.stopBGM();
-        this.scene.start('TitleScene');
-      }),
-    ];
-
-    c.add([dim, box, hdr, ...items]);
-    this.pauseContainer = c;
+    makeBtn(VIEW_H / 2 - 36, 'RESUME [ESC]', 0xf5a623, () => this._togglePause());
+    makeBtn(VIEW_H / 2 + 20, 'RESTART MATCH', 0x1e293b, () => {
+      this.isPaused = false;
+      this.scene.restart({
+        mode: this.mode,
+        p1Char: this.p1CharId,
+        p2Char: this.p2CharId,
+        difficulty: this.difficulty,
+      });
+    });
+    makeBtn(VIEW_H / 2 + 76, 'CHARACTER SELECT', 0x1e293b, () => this._goToSelect());
+    makeBtn(VIEW_H / 2 + 132, 'TITLE SCREEN', 0x1e293b, () => this._goToTitle());
   }
 
   _goToSelect() {
+    this.isPaused = false;
     TouchControls.hide();
     SoundFX.stopBGM();
     this.scene.start('SelectScene', { mode: this.mode, difficulty: this.difficulty });
+  }
+
+  _goToTitle() {
+    this.isPaused = false;
+    TouchControls.hide();
+    SoundFX.stopBGM();
+    this.scene.start('TitleScene');
   }
 
   _updateCamera() {
