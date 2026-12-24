@@ -1,26 +1,23 @@
 import Phaser from 'phaser';
-import { BootScene }  from './scenes/BootScene.js';
-import { IntroScene } from './scenes/IntroScene.js';
-import { RulesScene } from './scenes/RulesScene.js';
-import { GameScene }  from './scenes/GameScene.js';
-import { WinScene }   from './scenes/WinScene.js';
-import { LoseScene }  from './scenes/LoseScene.js';
-import { CONSTANTS }  from './core/Constants.js';
+import { GAME_CONFIG } from './core/Config.js';
+import { BootScene } from './scenes/BootScene.js';
+import { TitleScene } from './scenes/TitleScene.js';
+import { SelectScene } from './scenes/SelectScene.js';
+import { FightScene } from './scenes/FightScene.js';
 
 const config = {
   type: Phaser.AUTO,
-  width: CONSTANTS.WIDTH,
-  height: CONSTANTS.HEIGHT,
-  backgroundColor: '#1a1a2e',
-  pixelArt: true,
-  antialias: false,
-  roundPixels: true,
   parent: 'game',
+  width: GAME_CONFIG.VIEW_W,
+  height: GAME_CONFIG.VIEW_H,
+  backgroundColor: '#090b16',
+  pixelArt: true,
+  roundPixels: true,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [BootScene, IntroScene, RulesScene, GameScene, WinScene, LoseScene],
+  scene: [BootScene, TitleScene, SelectScene, FightScene],
 };
 
 new Phaser.Game(config);
