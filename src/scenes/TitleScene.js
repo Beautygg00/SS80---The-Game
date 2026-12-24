@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_CONFIG, CONTROLS_HELP } from '../core/Config.js';
 import { SoundFX } from '../audio/SoundFX.js';
+import { TouchControls } from '../ui/TouchControls.js';
 
 export class TitleScene extends Phaser.Scene {
   constructor() {
@@ -9,6 +10,7 @@ export class TitleScene extends Phaser.Scene {
 
   create() {
     const { VIEW_W, VIEW_H } = GAME_CONFIG;
+    TouchControls.hide();
     SoundFX.stopBGM();
 
     // Rooftop stage backdrop with slow atmospheric pan

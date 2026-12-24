@@ -2,8 +2,9 @@ import Phaser from 'phaser';
 import { GAME_CONFIG, CHARACTERS, CONTROLS_HELP } from '../core/Config.js';
 import { Fighter } from '../entities/Fighter.js';
 import { Projectile } from '../entities/Projectile.js';
-import { FighterAI } from '../ai/FighterAI.js';
+import { FighterAI, DIFFICULTY_PRESETS } from '../ai/FighterAI.js';
 import { SoundFX } from '../audio/SoundFX.js';
+import { TouchControls } from '../ui/TouchControls.js';
 
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -84,6 +85,26 @@ export class FightScene extends Phaser.Scene {
     // ── Arcade HUD (Fixed to Camera) ─────────────────────────────────────────
     this._buildHUD();
 
+    // ── Mobile Touch Controls ────────────────────────────────────────────────
+    TouchControls.showForFight(this.p1CharId, {
+      onPause: () => {
+        if (this.phase === 'match_over') this._goToSelect();
+        else this._togglePause();
+      },
+      onMute: () => {
+        const muted = SoundFX.toggleMute();
+        if (!muted && this.phase === 'fighting') SoundFX.startBGM();
+        this._showToast(muted ? 'SOUND: MUTED' : 'SOUND: ON');
+      },
+      onHitbox: () => {
+        this.showHitboxes = !this.showHitboxes;
+        if (!this.showHitboxes) this.debugG.clear();
+        this._showToast(this.showHitboxes ? 'HITBOX VIEWER: ON' : 'HITBOX VIEWER: OFF');
+      },
+    });
+    this.events.once('shutdown', () => TouchControls.hide());
+    this.events.once('destroy', () => TouchControls.hide());
+
     // ── Start Round 1 ────────────────────────────────────────────────────────
     this.cameras.main.fadeIn(260, 0, 0, 0);
     SoundFX.startBGM();
@@ -142,24 +163,32 @@ export class FightScene extends Phaser.Scene {
         this._togglePause();
       }
     });
+
+    kb.on('keydown-V', () => {
+      const shown = TouchControls.toggleVisible();
+      this._showToast(shown ? 'TOUCH CONTROLS: ON' : 'TOUCH CONTROLS: OFF');
+    });
   }
 
   _readPlayerInput(slot) {
     const k = this.keys;
     if (slot === 1) {
+      const t = TouchControls.getInput();
+      TouchControls.consumeFrame();
       return {
-        left: k.p1Left.isDown,
-        right: k.p1Right.isDown,
-        up: Phaser.Input.Keyboard.JustDown(k.p1Up),
-        down: k.p1Down.isDown,
-        block: k.p1Block.isDown,
-        lightJustPressed: Phaser.Input.Keyboard.JustDown(k.p1Light),
-        heavyJustPressed: Phaser.Input.Keyboard.JustDown(k.p1Heavy),
-        special1JustPressed: Phaser.Input.Keyboard.JustDown(k.p1Sp1),
-        special2JustPressed: Phaser.Input.Keyboard.JustDown(k.p1Sp2),
+        left: k.p1Left.isDown || t.left,
+        right: k.p1Right.isDown || t.right,
+        up: Phaser.Input.Keyboard.JustDown(k.p1Up) || t.up,
+        down: k.p1Down.isDown || t.down,
+        block: k.p1Block.isDown || t.block,
+        lightJustPressed: Phaser.Input.Keyboard.JustDown(k.p1Light) || t.lightJustPressed,
+        heavyJustPressed: Phaser.Input.Keyboard.JustDown(k.p1Heavy) || t.heavyJustPressed,
+        special1JustPressed: Phaser.Input.Keyboard.JustDown(k.p1Sp1) || t.special1JustPressed,
+        special2JustPressed: Phaser.Input.Keyboard.JustDown(k.p1Sp2) || t.special2JustPressed,
         superJustPressed:
           Phaser.Input.Keyboard.JustDown(k.p1Super) ||
-          (this.mode === '1p' && Phaser.Input.Keyboard.JustDown(k.p1SuperAlt)),
+          (this.mode === '1p' && Phaser.Input.Keyboard.JustDown(k.p1SuperAlt)) ||
+          t.superJustPressed,
       };
     }
     return {
@@ -249,10 +278,13 @@ export class FightScene extends Phaser.Scene {
     }).setOrigin(0, 0.5), 102);
 
     hud(this.add.rectangle(p2LeftEdge + this.hpBarW - 115, 63, 230, 20, 0x090d1c, 0.92).setStrokeStyle(2, 0xf5a623), 101);
-    hud(this.add.text(p2LeftEdge + this.hpBarW - 10, 63, `${this.p2.charDef.title}  •  ${this.p2.charDef.name}`, {
+    const p2Title = this.mode === '1p'
+      ? `CPU (${(DIFFICULTY_PRESETS[this.difficulty]?.label || 'NORMAL')})`
+      : this.p2.charDef.title;
+    hud(this.add.text(p2LeftEdge + this.hpBarW - 10, 63, `${p2Title}  •  ${this.p2.charDef.name}`, {
       fontFamily: '"Press Start 2P", monospace',
       fontSize: '8px',
-      color: '#f8fafc',
+      color: this.mode === '1p' ? (DIFFICULTY_PRESETS[this.difficulty]?.color || '#f8fafc') : '#f8fafc',
     }).setOrigin(1, 0.5), 102);
 
     // Round pips (2 each)
@@ -853,6 +885,7 @@ export class FightScene extends Phaser.Scene {
 
   _showMatchOver(winner) {
     this.phase = 'match_over';
+    TouchControls.hide();
     SoundFX.stopBGM();
     const { VIEW_W, VIEW_H } = GAME_CONFIG;
 
@@ -941,8 +974,10 @@ export class FightScene extends Phaser.Scene {
         this.pauseContainer.destroy();
         this.pauseContainer = null;
       }
+      if (TouchControls.isTouchDevice) TouchControls.setVisible(true);
       return;
     }
+    TouchControls.hide();
 
     const { VIEW_W, VIEW_H } = GAME_CONFIG;
     const c = this.add.container(0, 0).setScrollFactor(0).setDepth(170);
@@ -984,8 +1019,9 @@ export class FightScene extends Phaser.Scene {
   }
 
   _goToSelect() {
+    TouchControls.hide();
     SoundFX.stopBGM();
-    this.scene.start('SelectScene', { mode: this.mode });
+    this.scene.start('SelectScene', { mode: this.mode, difficulty: this.difficulty });
   }
 
   _updateCamera() {
@@ -1035,6 +1071,7 @@ export class FightScene extends Phaser.Scene {
     this.p2MeterBar.setFillStyle(m2 >= 1 && blinkLow ? 0xfef08a : this.p2.charDef.accentColor);
     this.p1SuperReadyTxt.setVisible(m1 >= 1).setAlpha(blinkLow ? 1 : 0.45);
     this.p2SuperReadyTxt.setVisible(m2 >= 1).setAlpha(blinkLow ? 1 : 0.45);
+    TouchControls.setSuperReady(m1 >= 1);
   }
 
   _drawHitboxes() {
