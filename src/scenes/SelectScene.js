@@ -20,7 +20,7 @@ export class SelectScene extends Phaser.Scene {
     const { VIEW_W, VIEW_H } = GAME_CONFIG;
     this.cameras.main.setBackgroundColor('#080d1e');
     TouchControls.hide();
-    SoundFX.startMenuBGM();
+    SoundFX.startMenuBGM('select');
 
     // Subtle arcade diagonal grid
     const g = this.add.graphics();

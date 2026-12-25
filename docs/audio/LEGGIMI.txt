@@ -1,0 +1,7 @@
+Cartella per tracce audio locali dei menu (escluse da Git via .gitignore).
+
+Se vuoi usare tue tracce audio in locale sul tuo PC, mettile qui con questi nomi:
+- menu_home.mp3    -> suona nella schermata iniziale (Home)
+- menu_select.mp3  -> suona nella schermata di scelta lottatore
+
+Se i file non ci sono, il gioco usa automaticamente il beat synth arcade integrato.

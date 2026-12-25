@@ -2,3 +2,7 @@ node_modules/
 
 # Foto private di riferimento (mai pushare sul repo pubblico!)
 foto-riferimento/
+
+# Tracce MP3 locali (mai pushare file protetti su repo pubblico)
+public/audio/*.mp3
+docs/audio/*.mp3

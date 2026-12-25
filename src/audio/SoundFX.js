@@ -200,20 +200,58 @@ class SoundFXManager {
     });
   }
 
-  // Chill dark-pluck trap/arcade beat for Home & Character Select (~94 BPM)
-  startMenuBGM() {
+  // Plays optional local MP3 (audio/menu_home.mp3 or audio/menu_select.mp3) if present,
+  // seamlessly falling back to the built-in dark-pluck trap/arcade synth beat (~94 BPM).
+  startMenuBGM(screen = 'home') {
     if (this.muted) return;
-    if (this.bgmTrack === 'menu' && this.bgmTimer !== null) return;
+    const trackKey = `menu_${screen}`;
+    if (this.bgmTrack === trackKey && (this.bgmTimer !== null || this.bgmAudio)) return;
     this.stopBGM();
     this.ensureContext();
-    this.bgmTrack = 'menu';
+    this.bgmTrack = trackKey;
     this.bgmStep = 0;
 
+    const src = screen === 'select' ? 'audio/menu_select.mp3' : 'audio/menu_home.mp3';
+    if (typeof Audio !== 'undefined') {
+      const audio = new Audio(src);
+      audio.loop = true;
+      audio.volume = 0.42;
+      this.bgmAudio = audio;
+      let fellBack = false;
+      const fallback = () => {
+        if (fellBack || this.bgmTrack !== trackKey) return;
+        fellBack = true;
+        if (this.bgmAudio === audio) {
+          this.bgmAudio = null;
+        }
+        this._startMenuSynth(trackKey);
+      };
+      audio.addEventListener('error', fallback, { once: true });
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // If file is missing or autoplay blocked until first gesture, use synth fallback cleanly
+          if (audio.error || audio.networkState === 3) {
+            fallback();
+          }
+        });
+      }
+      return;
+    }
+
+    this._startMenuSynth(trackKey);
+  }
+
+  _startMenuSynth(trackKey) {
+    if (this.muted || this.bgmTrack !== trackKey || this.bgmTimer !== null) return;
     const sub = [65.4, 0, 0, 65.4, 0, 0, 73.4, 0, 58.3, 0, 0, 58.3, 0, 73.4, 65.4, 0];
-    const pluck = [261.6, 311.1, 392.0, 0, 311.1, 0, 349.2, 311.1, 233.1, 293.7, 349.2, 0, 392.0, 349.2, 311.1, 0];
+    const pluck = trackKey === 'menu_select'
+      ? [329.6, 392.0, 440.0, 0, 392.0, 329.6, 392.0, 493.9, 293.7, 349.2, 392.0, 0, 440.0, 392.0, 349.2, 0]
+      : [261.6, 311.1, 392.0, 0, 311.1, 0, 349.2, 311.1, 233.1, 293.7, 349.2, 0, 392.0, 349.2, 311.1, 0];
+    const stepMs = trackKey === 'menu_select' ? 164 : 158;
 
     this.bgmTimer = window.setInterval(() => {
-      if (this.muted || this.bgmTrack !== 'menu') return;
+      if (this.muted || this.bgmTrack !== trackKey) return;
       const idx = this.bgmStep % 16;
       if (sub[idx] > 0) {
         this._tone(sub[idx], sub[idx] * 0.94, 0.26, 'sine', 0.085);
@@ -222,15 +260,13 @@ class SoundFXManager {
         this._tone(pluck[idx], pluck[idx] * 0.99, 0.09, 'triangle', 0.038);
       }
       if (idx % 4 === 2) {
-        // Crisp trap clap/snare
         this._noise(0.055, 2200, 'bandpass', 0.045);
       }
       if (idx % 2 === 1 || idx === 14) {
-        // Hi-hat tick
         this._noise(0.025, 5800, 'highpass', 0.022);
       }
       this.bgmStep++;
-    }, 158);
+    }, stepMs);
   }
 
   // High-energy arcade fighting music during actual matches!
@@ -290,6 +326,15 @@ class SoundFXManager {
 
   stopBGM() {
     this.bgmTrack = null;
+    if (this.bgmAudio) {
+      try {
+        this.bgmAudio.pause();
+        this.bgmAudio.currentTime = 0;
+      } catch {
+        // ignore audio stop errors
+      }
+      this.bgmAudio = null;
+    }
     if (this.bgmTimer !== null) {
       clearInterval(this.bgmTimer);
       this.bgmTimer = null;
