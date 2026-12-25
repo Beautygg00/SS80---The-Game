@@ -1,3 +1,5 @@
+import { CHARACTERS } from '../core/Config.js';
+
 // Multi-touch arcade gamepad manager for mobile & tablet play
 class TouchControlsManager {
   constructor() {
@@ -157,13 +159,9 @@ class TouchControlsManager {
     this.init();
     this.callbacks = callbacks;
     if (this.lblSp1 && this.lblSp2) {
-      if (charId === 'juan') {
-        this.lblSp1.textContent = 'SPRAY';
-        this.lblSp2.textContent = 'GLOVES';
-      } else {
-        this.lblSp1.textContent = 'BELT';
-        this.lblSp2.textContent = 'CASH';
-      }
+      const labels = CHARACTERS[charId]?.touchLabels;
+      this.lblSp1.textContent = labels?.sp1 || 'SP1';
+      this.lblSp2.textContent = labels?.sp2 || 'SP2';
     }
     this.resetInput();
     this.setVisible(this.isTouchDevice);

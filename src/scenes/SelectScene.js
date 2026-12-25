@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
-import { GAME_CONFIG, CHARACTERS } from '../core/Config.js';
+import { GAME_CONFIG, CHARACTERS, ROSTER_ORDER, STAGES, STAGE_ORDER } from '../core/Config.js';
 import { DIFFICULTY_PRESETS, DIFFICULTY_ORDER } from '../ai/FighterAI.js';
 import { SoundFX } from '../audio/SoundFX.js';
 import { TouchControls } from '../ui/TouchControls.js';
+import { GamepadReader } from '../input/GamepadHelper.js';
 
 export class SelectScene extends Phaser.Scene {
   constructor() {
@@ -12,13 +13,14 @@ export class SelectScene extends Phaser.Scene {
   init(data) {
     this.mode = data?.mode || '1p'; // '1p' or '2p'
     this.difficulty = data?.difficulty || 'normal';
+    this.stageId = data?.stageId || 'fly';
   }
 
   create() {
     const { VIEW_W, VIEW_H } = GAME_CONFIG;
     this.cameras.main.setBackgroundColor('#080d1e');
     TouchControls.hide();
-    SoundFX.stopBGM();
+    SoundFX.startMenuBGM();
 
     // Subtle arcade diagonal grid
     const g = this.add.graphics();
@@ -28,32 +30,32 @@ export class SelectScene extends Phaser.Scene {
     }
 
     // Top bar
-    this.add.rectangle(VIEW_W / 2, 40, VIEW_W, 80, 0x0f172a, 0.92).setStrokeStyle(2, 0x334155);
-    this.add.text(VIEW_W / 2, 26, 'SELECT FIGHTER', {
+    this.add.rectangle(VIEW_W / 2, 36, VIEW_W, 72, 0x0f172a, 0.94).setStrokeStyle(2, 0x334155);
+    this.add.text(VIEW_W / 2, 23, 'SCEGLI IL LOTTATORE', {
       fontFamily: '"Russo One", sans-serif',
-      fontSize: '32px',
+      fontSize: '30px',
       color: '#fbbf24',
       stroke: '#000000',
       strokeThickness: 6,
     }).setOrigin(0.5);
 
     const modeLabel = this.mode === '1p'
-      ? 'MODE: 1P VS CPU  •  CHOOSE FIGHTER & CPU DIFFICULTY  •  ESC BACK'
-      : 'MODE: 2P LOCAL VERSUS  •  P1: A/D + SPACE  •  P2: ARROWS + ENTER';
-    this.add.text(VIEW_W / 2, 60, modeLabel, {
+      ? '1G VS CPU  •  SCEGLI LOTTATORE, ARENA E DIFFICOLTÀ  •  ESC INDIETRO'
+      : '2G LOCALE  •  G1: A/D + SPAZIO  •  G2: FRECCE + INVIO  •  Q: ARENA';
+    this.add.text(VIEW_W / 2, 54, modeLabel, {
       fontFamily: '"Press Start 2P", monospace',
-      fontSize: '8px',
+      fontSize: '7.5px',
       color: '#94a3b8',
     }).setOrigin(0.5);
 
-    // Back button (mobile-friendly!)
-    const backBtn = this.add.rectangle(70, 40, 114, 42, 0x1e293b)
+    // Back button
+    const backBtn = this.add.rectangle(76, 36, 126, 38, 0x1e293b)
       .setStrokeStyle(2, 0xf5a623)
       .setInteractive({ useHandCursor: true })
       .setDepth(20);
-    this.add.text(70, 40, '◀ BACK', {
+    this.add.text(76, 36, '◀ INDIETRO', {
       fontFamily: '"Press Start 2P", monospace',
-      fontSize: '10px',
+      fontSize: '8.5px',
       color: '#fde68a',
     }).setOrigin(0.5).setDepth(21);
     backBtn.on('pointerover', () => backBtn.setFillStyle(0x334155));
@@ -64,69 +66,116 @@ export class SelectScene extends Phaser.Scene {
       this.scene.start('TitleScene');
     });
 
-    this.roster = ['nick', 'juan'];
+    this.roster = ROSTER_ORDER;
     this.p1Idx = 0;
     this.p2Idx = 1;
     this.p1Locked = false;
     this.p2Locked = this.mode === '1p';
     this.transitioning = false;
 
-    // Two large Vibe Fighter-style portrait cards
+    const statDefs = [
+      { key: 'hp', label: 'VITA', color: 0x22c55e },
+      { key: 'str', label: 'FORZ', color: 0xef4444 },
+      { key: 'spd', label: 'VELO', color: 0x38bdf8 },
+      { key: 'meter', label: 'CARC', color: 0xfacc15 },
+    ];
+
+    // Two detailed character cards with portrait, bio, 4 stat bars & moves
     this.cards = this.roster.map((charId, idx) => {
       const charDef = CHARACTERS[charId];
-      const cx = idx === 0 ? VIEW_W / 2 - 210 : VIEW_W / 2 + 210;
-      const cy = 266;
-      const cardW = 350;
-      const cardH = 336;
+      const cx = idx === 0 ? VIEW_W / 2 - 235 : VIEW_W / 2 + 235;
+      const cy = 248;
+      const cardW = 412;
+      const cardH = 330;
 
       const cardBg = this.add.rectangle(cx, cy, cardW, cardH, 0x0f172a, 0.96)
         .setStrokeStyle(4, charDef.accentColor)
         .setInteractive({ useHandCursor: true });
 
-      const portrait = this.add.image(cx, cy - 66, charDef.portraitKey)
-        .setDisplaySize(176, 176);
-      const portraitFrame = this.add.rectangle(cx, cy - 66, 182, 182, 0x000000, 0)
+      // Portrait on top-left of card
+      const px = cx - 122;
+      const py = cy - 78;
+      const portrait = this.add.image(px, py, charDef.portraitKey)
+        .setDisplaySize(134, 134);
+      const portraitFrame = this.add.rectangle(px, py, 140, 140, 0x000000, 0)
         .setStrokeStyle(3, 0xe2e8f0);
 
-      this.add.text(cx, cy + 44, charDef.name, {
+      // Name & Title on top-right
+      const infoX = cx - 38;
+      this.add.text(infoX, cy - 130, charDef.name, {
         fontFamily: '"Russo One", sans-serif',
-        fontSize: '28px',
+        fontSize: '23px',
         color: charDef.accentHex,
         stroke: '#000000',
         strokeThickness: 5,
-      }).setOrigin(0.5);
+      }).setOrigin(0, 0.5);
 
-      this.add.text(cx, cy + 70, charDef.title, {
+      this.add.text(infoX, cy - 106, charDef.title, {
         fontFamily: '"Press Start 2P", monospace',
-        fontSize: '9px',
+        fontSize: '7.5px',
         color: '#e2e8f0',
-      }).setOrigin(0.5);
+      }).setOrigin(0, 0.5);
 
-      this.add.text(cx, cy + 116, [
-        `SP1: ${charDef.special1Name}`,
-        `SP2: ${charDef.special2Name}`,
-        `SUP: ${charDef.superName}`,
-      ].join('\n'), {
-        fontFamily: '"Press Start 2P", monospace',
-        fontSize: '8px',
+      // 4 Stat bars (1..10)
+      statDefs.forEach((sd, sIdx) => {
+        const sy = cy - 80 + sIdx * 22;
+        const val = charDef.stats[sd.key] ?? 5;
+        this.add.text(infoX, sy, sd.label, {
+          fontFamily: '"Press Start 2P", monospace',
+          fontSize: '7.5px',
+          color: '#94a3b8',
+        }).setOrigin(0, 0.5);
+
+        const barX = infoX + 46;
+        const barW = 148;
+        this.add.rectangle(barX + barW / 2, sy, barW, 11, 0x1e293b).setStrokeStyle(1, 0x475569);
+        this.add.rectangle(barX, sy, Math.round((barW - 2) * (val / 10)), 8, sd.color).setOrigin(0, 0.5);
+        this.add.text(barX + barW + 8, sy, String(val), {
+          fontFamily: '"Press Start 2P", monospace',
+          fontSize: '7.5px',
+          color: '#f8fafc',
+        }).setOrigin(0, 0.5);
+      });
+
+      // Bio paragraph
+      this.add.text(cx, cy + 28, charDef.bio, {
+        fontFamily: 'sans-serif',
+        fontSize: '12.5px',
         color: '#cbd5e1',
         align: 'center',
-        lineSpacing: 8,
+        wordWrap: { width: cardW - 34 },
+        lineSpacing: 3,
       }).setOrigin(0.5);
 
-      const p1Badge = this.add.rectangle(cx - 122, cy - 142, 74, 28, 0x06b6d4).setStrokeStyle(2, 0xffffff);
-      const p1BadgeTxt = this.add.text(cx - 122, cy - 142, 'P1', {
+      // Moves summary box
+      this.add.rectangle(cx, cy + 114, cardW - 26, 74, 0x070d1f, 0.9)
+        .setStrokeStyle(1.5, 0x334155);
+
+      this.add.text(cx, cy + 114, [
+        `PESANTE: ${charDef.heavyName}`,
+        `SP1: ${charDef.special1Name}  •  SP2: ${charDef.special2Name}`,
+        `SUPER: ${charDef.superName}`,
+      ].join('\n'), {
         fontFamily: '"Press Start 2P", monospace',
-        fontSize: '12px',
+        fontSize: '7px',
+        color: '#e2e8f0',
+        align: 'center',
+        lineSpacing: 9,
+      }).setOrigin(0.5);
+
+      const p1Badge = this.add.rectangle(cx - 160, cy - 165, 68, 24, 0x06b6d4).setStrokeStyle(2, 0xffffff).setDepth(6);
+      const p1BadgeTxt = this.add.text(cx - 160, cy - 165, 'G1', {
+        fontFamily: '"Press Start 2P", monospace',
+        fontSize: '10px',
         color: '#020617',
-      }).setOrigin(0.5);
+      }).setOrigin(0.5).setDepth(7);
 
-      const p2Badge = this.add.rectangle(cx + 122, cy - 142, 74, 28, 0xf43f5e).setStrokeStyle(2, 0xffffff);
-      const p2BadgeTxt = this.add.text(cx + 122, cy - 142, this.mode === '1p' ? 'CPU' : 'P2', {
+      const p2Badge = this.add.rectangle(cx + 160, cy - 165, 68, 24, 0xf43f5e).setStrokeStyle(2, 0xffffff).setDepth(6);
+      const p2BadgeTxt = this.add.text(cx + 160, cy - 165, this.mode === '1p' ? 'CPU' : 'G2', {
         fontFamily: '"Press Start 2P", monospace',
-        fontSize: '11px',
+        fontSize: '9.5px',
         color: '#ffffff',
-      }).setOrigin(0.5);
+      }).setOrigin(0.5).setDepth(7);
 
       cardBg.on('pointerover', () => {
         if (this.transitioning) return;
@@ -146,7 +195,6 @@ export class SelectScene extends Phaser.Scene {
         if (this.transitioning) return;
         SoundFX.ensureContext();
         if (this.mode === '1p') {
-          // On touch/click in 1P, tapping selects your fighter (tap START FIGHT or tap same card twice to launch)
           if (this.p1Idx === idx) {
             this._lockP1();
           } else {
@@ -177,39 +225,74 @@ export class SelectScene extends Phaser.Scene {
     });
 
     // Center VS emblem
-    this.add.text(VIEW_W / 2, 260, 'VS', {
+    this.add.text(VIEW_W / 2, 238, 'VS', {
       fontFamily: '"Russo One", sans-serif',
-      fontSize: '46px',
+      fontSize: '42px',
       color: '#f43f5e',
       stroke: '#000000',
       strokeThickness: 8,
     }).setOrigin(0.5).setDepth(5);
 
-    // ── 4 CPU Difficulty Pills (1P mode) ─────────────────────────────────────
+    // ── Bottom Strip: Arena Selector (Left) + CPU Difficulty (Right, 1P only) ──
+    const arenaX = this.mode === '1p' ? 236 : VIEW_W / 2;
+    const controlsY = 456;
+
+    this.add.text(arenaX, controlsY - 24, 'ARENA [Q]', {
+      fontFamily: '"Press Start 2P", monospace',
+      fontSize: '8.5px',
+      color: '#94a3b8',
+    }).setOrigin(0.5);
+
+    this.stagePills = STAGE_ORDER.map((sid, i) => {
+      const st = STAGES[sid];
+      const px = arenaX - 96 + i * 192;
+      const rect = this.add.rectangle(px, controlsY + 4, 178, 34, 0x0f172a)
+        .setStrokeStyle(2, 0x475569)
+        .setInteractive({ useHandCursor: true });
+      const txt = this.add.text(px, controlsY + 4, st.name, {
+        fontFamily: '"Press Start 2P", monospace',
+        fontSize: '10px',
+        color: '#cbd5e1',
+      }).setOrigin(0.5);
+
+      rect.on('pointerdown', () => {
+        if (this.transitioning) return;
+        SoundFX.ensureContext();
+        SoundFX.playMenuMove();
+        this.stageId = sid;
+        this._refreshStagePills();
+      });
+
+      return { id: sid, st, rect, txt };
+    });
+    this._refreshStagePills();
+
+    // CPU Difficulty Pills (1P mode)
     this.diffPills = [];
     if (this.mode === '1p') {
-      this.add.text(VIEW_W / 2, 458, 'CPU DIFFICULTY', {
+      const diffCenterX = 720;
+      this.add.text(diffCenterX, controlsY - 24, 'DIFFICOLTÀ CPU [W/S]', {
         fontFamily: '"Press Start 2P", monospace',
-        fontSize: '9px',
+        fontSize: '8.5px',
         color: '#94a3b8',
       }).setOrigin(0.5);
 
-      const pillW = 116;
-      const gap = 12;
+      const pillW = 112;
+      const gap = 8;
       const totalW = DIFFICULTY_ORDER.length * pillW + (DIFFICULTY_ORDER.length - 1) * gap;
-      const startX = VIEW_W / 2 - totalW / 2 + pillW / 2;
+      const startX = diffCenterX - totalW / 2 + pillW / 2;
 
       this.diffPills = DIFFICULTY_ORDER.map((id, i) => {
         const preset = DIFFICULTY_PRESETS[id];
         const px = startX + i * (pillW + gap);
-        const py = 486;
+        const py = controlsY + 4;
 
         const rect = this.add.rectangle(px, py, pillW, 34, 0x0f172a)
           .setStrokeStyle(2, 0x475569)
           .setInteractive({ useHandCursor: true });
         const txt = this.add.text(px, py, preset.label, {
           fontFamily: '"Press Start 2P", monospace',
-          fontSize: '10px',
+          fontSize: '9px',
           color: '#cbd5e1',
         }).setOrigin(0.5);
 
@@ -227,13 +310,13 @@ export class SelectScene extends Phaser.Scene {
     }
 
     // START FIGHT CTA button
-    const btnY = this.mode === '1p' ? 540 : 512;
-    this.fightBtn = this.add.rectangle(VIEW_W / 2, btnY, 280, 44, 0xf5a623)
+    const btnY = 532;
+    this.fightBtn = this.add.rectangle(VIEW_W / 2, btnY, 300, 46, 0xf5a623)
       .setStrokeStyle(3, 0xffffff)
       .setInteractive({ useHandCursor: true });
-    this.fightBtnTxt = this.add.text(VIEW_W / 2, btnY, 'START FIGHT ▶', {
+    this.fightBtnTxt = this.add.text(VIEW_W / 2, btnY, 'COMBATTI ▶', {
       fontFamily: '"Press Start 2P", monospace',
-      fontSize: '13px',
+      fontSize: '14px',
       color: '#0f172a',
     }).setOrigin(0.5);
 
@@ -253,6 +336,7 @@ export class SelectScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-S', () => this._cycleDifficulty(1));
     this.input.keyboard.on('keydown-UP', () => this._cycleDifficulty(-1));
     this.input.keyboard.on('keydown-DOWN', () => this._cycleDifficulty(1));
+    this.input.keyboard.on('keydown-Q', () => this._cycleStage());
     this.input.keyboard.on('keydown-F', () => this._lockP1());
     this.input.keyboard.on('keydown-SPACE', () => this._lockP1());
 
@@ -284,8 +368,65 @@ export class SelectScene extends Phaser.Scene {
       }
     });
 
+    this.padReader = new GamepadReader();
     this._refreshCards();
     this.cameras.main.fadeIn(220, 0, 0, 0);
+  }
+
+  update() {
+    if (this.transitioning) return;
+    const p1 = this.padReader.read(this, 0);
+    const p2 = this.padReader.read(this, 1);
+
+    if (p1.connected) {
+      if (p1.leftJustPressed) this._moveP1(-1);
+      if (p1.rightJustPressed) this._moveP1(1);
+      if (p1.upJustPressed) this._cycleDifficulty(-1);
+      if (p1.downJustPressed) this._cycleDifficulty(1);
+      if (p1.stageJustPressed) this._cycleStage();
+      if (p1.confirmJustPressed) {
+        if (this.mode === '1p' || !this.p1Locked) this._lockP1();
+        else if (!p2.connected) this._lockP2();
+      }
+      if (p1.backJustPressed) {
+        SoundFX.playMenuMove();
+        if (this.mode === '2p' && this.p1Locked && !this.p2Locked) {
+          this.p1Locked = false;
+          this._refreshCards();
+        } else {
+          this.scene.start('TitleScene');
+        }
+      }
+    }
+
+    if (this.mode === '2p' && p2.connected) {
+      if (p2.leftJustPressed) this._moveP2(-1);
+      if (p2.rightJustPressed) this._moveP2(1);
+      if (p2.stageJustPressed) this._cycleStage();
+      if (p2.confirmJustPressed) this._lockP2();
+      if (p2.backJustPressed && this.p2Locked) {
+        this.p2Locked = false;
+        SoundFX.playMenuMove();
+        this._refreshCards();
+      }
+    }
+  }
+
+  _cycleStage() {
+    if (this.transitioning) return;
+    const idx = STAGE_ORDER.indexOf(this.stageId);
+    this.stageId = STAGE_ORDER[(idx + 1) % STAGE_ORDER.length];
+    SoundFX.playMenuMove();
+    this._refreshStagePills();
+  }
+
+  _refreshStagePills() {
+    this.stagePills.forEach(({ id, st, rect, txt }) => {
+      const active = id === this.stageId;
+      rect.setFillStyle(active ? st.accentColor : 0x0f172a, active ? 1 : 0.92);
+      rect.setStrokeStyle(active ? 3 : 2, active ? 0xffffff : st.accentColor);
+      txt.setColor(active ? '#020617' : st.accentHex);
+    });
   }
 
   _cycleDifficulty(dir) {
@@ -346,11 +487,11 @@ export class SelectScene extends Phaser.Scene {
       const hasP2 = this.p2Idx === idx;
       c.p1Badge.setVisible(hasP1);
       c.p1BadgeTxt.setVisible(hasP1);
-      c.p1BadgeTxt.setText(this.p1Locked ? 'P1 ✓' : 'P1');
+      c.p1BadgeTxt.setText(this.p1Locked ? 'G1 ✓' : 'G1');
 
       c.p2Badge.setVisible(hasP2);
       c.p2BadgeTxt.setVisible(hasP2);
-      c.p2BadgeTxt.setText(this.mode === '1p' ? 'CPU' : this.p2Locked ? 'P2 ✓' : 'P2');
+      c.p2BadgeTxt.setText(this.mode === '1p' ? 'CPU' : this.p2Locked ? 'G2 ✓' : 'G2');
 
       let borderColor = 0x334155;
       if (hasP1 && hasP2) borderColor = 0xfbbf24;
@@ -365,29 +506,30 @@ export class SelectScene extends Phaser.Scene {
     this.transitioning = true;
     const p1Char = this.roster[this.p1Idx];
     const p2Char = this.roster[this.p2Idx];
+    const stageDef = STAGES[this.stageId] || STAGES.fly;
 
     const { VIEW_W, VIEW_H } = GAME_CONFIG;
-    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, 138, 0x020617, 0.94)
+    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, 152, 0x020617, 0.95)
       .setStrokeStyle(4, 0xfbbf24)
       .setDepth(40);
-    this.add.text(VIEW_W / 2, VIEW_H / 2 - 12, `${CHARACTERS[p1Char].name}  VS  ${CHARACTERS[p2Char].name}`, {
+    this.add.text(VIEW_W / 2, VIEW_H / 2 - 20, `${CHARACTERS[p1Char].name}  VS  ${CHARACTERS[p2Char].name}`, {
       fontFamily: '"Russo One", sans-serif',
-      fontSize: '46px',
+      fontSize: '42px',
       color: '#fde047',
       stroke: '#000000',
       strokeThickness: 8,
     }).setOrigin(0.5).setDepth(41);
 
-    if (this.mode === '1p') {
-      const preset = DIFFICULTY_PRESETS[this.difficulty] || DIFFICULTY_PRESETS.normal;
-      this.add.text(VIEW_W / 2, VIEW_H / 2 + 34, `CPU DIFFICULTY: ${preset.label}`, {
-        fontFamily: '"Press Start 2P", monospace',
-        fontSize: '12px',
-        color: preset.color,
-      }).setOrigin(0.5).setDepth(41);
-    }
+    const subInfo = this.mode === '1p'
+      ? `ARENA: ${stageDef.name}  •  CPU: ${(DIFFICULTY_PRESETS[this.difficulty] || DIFFICULTY_PRESETS.normal).label}`
+      : `ARENA: ${stageDef.name}`;
+    this.add.text(VIEW_W / 2, VIEW_H / 2 + 32, subInfo, {
+      fontFamily: '"Press Start 2P", monospace',
+      fontSize: '11px',
+      color: stageDef.accentHex,
+    }).setOrigin(0.5).setDepth(41);
 
-    this.time.delayedCall(620, () => {
+    this.time.delayedCall(680, () => {
       this.cameras.main.fadeOut(220, 0, 0, 0);
       this.cameras.main.once('camerafadeoutcomplete', () => {
         this.scene.start('FightScene', {
@@ -395,6 +537,7 @@ export class SelectScene extends Phaser.Scene {
           p1Char,
           p2Char,
           difficulty: this.difficulty,
+          stageId: this.stageId,
         });
       });
     });

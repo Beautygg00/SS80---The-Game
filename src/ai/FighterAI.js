@@ -1,9 +1,10 @@
+import Phaser from 'phaser';
 import { GAME_CONFIG } from '../core/Config.js';
 
 export const DIFFICULTY_PRESETS = {
   easy: {
     id: 'easy',
-    label: 'EASY',
+    label: 'FACILE',
     color: '#4ade80',
     colorInt: 0x4ade80,
     thinkMin: 680,
@@ -18,11 +19,11 @@ export const DIFFICULTY_PRESETS = {
     idleChance: 0.34,
     airAttackChance: 0.18,
     blockDur: 220,
-    damageMult: 0.55,
+    damageMult: 0.58,
   },
   normal: {
     id: 'normal',
-    label: 'NORMAL',
+    label: 'NORMALE',
     color: '#38bdf8',
     colorInt: 0x38bdf8,
     thinkMin: 360,
@@ -37,11 +38,11 @@ export const DIFFICULTY_PRESETS = {
     idleChance: 0.18,
     airAttackChance: 0.40,
     blockDur: 240,
-    damageMult: 0.80,
+    damageMult: 0.82,
   },
   hard: {
     id: 'hard',
-    label: 'HARD',
+    label: 'DIFFICILE',
     color: '#f59e0b',
     colorInt: 0xf59e0b,
     thinkMin: 190,
@@ -60,7 +61,7 @@ export const DIFFICULTY_PRESETS = {
   },
   insane: {
     id: 'insane',
-    label: 'INSANE',
+    label: 'FOLLE',
     color: '#f43f5e',
     colorInt: 0xf43f5e,
     thinkMin: 105,
@@ -123,7 +124,7 @@ export class FighterAI {
     this.actionTimer -= dtMs;
     this.reactTimer = Math.max(0, this.reactTimer - dtMs);
 
-    // Defensive reactions are gated by reactTimer (NEVER rolled 60 times/sec!)
+    // Defensive reactions gated by reactTimer
     if (this.reactTimer <= 0 && fighter.isGrounded && !fighter.isAttacking()) {
       if (scene.hasIncomingProjectileFor(fighter)) {
         this.reactTimer = p.reactCooldown;
@@ -152,10 +153,22 @@ export class FighterAI {
       }
     }
 
-    // Air attack check: rolled ONCE per jump instead of every frame!
-    if (!fighter.isGrounded && !this.airAttackRolled && dist < 170 && fighter.vy > -80) {
+    // Air attack check rolled once per jump
+    if (!fighter.isGrounded && !this.airAttackRolled && dist < 175 && fighter.vy > -80) {
       this.airAttackRolled = true;
       if (Math.random() < p.airAttackChance) {
+        input.heavyJustPressed = true;
+        return input;
+      }
+    }
+
+    // Combo follow-up on hit for Hard/Insane!
+    if (fighter.attackLanded && (this.difficulty === 'hard' || this.difficulty === 'insane')) {
+      if (fighter.canCancelInto('special1') && fighter.cooldowns.special1 <= 0 && Math.random() < 0.35) {
+        input.special1JustPressed = true;
+        return input;
+      }
+      if (fighter.canCancelInto('heavy') && Math.random() < 0.45) {
         input.heavyJustPressed = true;
         return input;
       }
@@ -165,15 +178,13 @@ export class FighterAI {
     if (this.thinkTimer <= 0 || this.actionTimer <= 0) {
       this.thinkTimer = Phaser.Math.Between(p.thinkMin, p.thinkMax);
 
-      // Pause/breather window (especially generous on EASY & NORMAL!)
       if (Math.random() < p.idleChance) {
         this.action = Math.random() < 0.55 ? 'idle' : 'retreat';
         this.actionTimer = Phaser.Math.Between(p.thinkMin, p.thinkMax);
-      } else if (fighter.meter >= GAME_CONFIG.MAX_METER && dist < 460 && Math.random() < p.superChance) {
+      } else if (fighter.meter >= GAME_CONFIG.MAX_METER && dist < 480 && Math.random() < p.superChance) {
         input.superJustPressed = true;
         return input;
       } else if (dist > 310) {
-        // Long range
         const r = Math.random();
         if (r < p.specialRate && fighter.cooldowns.special1 <= 0) {
           input.special1JustPressed = true;
@@ -186,7 +197,6 @@ export class FighterAI {
           this.actionTimer = Phaser.Math.Between(260, 480);
         }
       } else if (dist > 145) {
-        // Mid range
         const r = Math.random();
         if (r < p.specialRate * 0.55 && fighter.cooldowns.special2 <= 0) {
           input.special2JustPressed = true;
@@ -209,19 +219,22 @@ export class FighterAI {
           this.actionTimer = 220;
         }
       } else {
-        // Close range brawl
         if (Math.random() > p.attackChance) {
           this.action = Math.random() < 0.5 ? 'idle' : 'retreat';
           this.actionTimer = Phaser.Math.Between(240, 440);
         } else {
           const r = Math.random();
-          if (r < 0.40) {
+          if (r < 0.34) {
             input.lightJustPressed = true;
             return input;
-          } else if (r < 0.68) {
+          } else if (r < 0.50) {
+            input.down = true;
+            input.lightJustPressed = true;
+            return input;
+          } else if (r < 0.72) {
             input.heavyJustPressed = true;
             return input;
-          } else if (r < 0.84) {
+          } else if (r < 0.86) {
             input.down = true;
             input.heavyJustPressed = true;
             return input;
@@ -236,7 +249,6 @@ export class FighterAI {
       }
     }
 
-    // Execute sustained movement action
     if (this.action === 'approach') {
       if (towardRight) input.right = true;
       else input.left = true;

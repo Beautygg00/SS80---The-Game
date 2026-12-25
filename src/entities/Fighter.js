@@ -1,8 +1,9 @@
-import { GAME_CONFIG, FRAME_INDEX } from '../core/Config.js';
+import Phaser from 'phaser';
+import { GAME_CONFIG, FRAME_INDEX, BELT_COLORS, computeFighterStats } from '../core/Config.js';
 import { SoundFX } from '../audio/SoundFX.js';
 
-const ANCHOR_X_RIGHT = 112 / 256;
-const ANCHOR_X_LEFT = (256 - 112) / 256;
+const ANCHOR_X_RIGHT = 116 / 256;
+const ANCHOR_X_LEFT = (256 - 116) / 256;
 const ANCHOR_Y = 248 / 256;
 
 export class Fighter {
@@ -11,6 +12,7 @@ export class Fighter {
     this.slot = slot; // 1 or 2
     this.charDef = charDef;
     this.isMirrorAlt = isMirrorAlt;
+    this.derived = computeFighterStats(charDef.stats);
 
     this.x = x;
     this.y = GAME_CONFIG.GROUND_Y;
@@ -18,47 +20,86 @@ export class Fighter {
     this.vy = 0;
     this.facing = facing; // 1 = right, -1 = left
 
-    this.hp = GAME_CONFIG.MAX_HP;
+    this.maxHp = this.derived.maxHp;
+    this.hp = this.maxHp;
     this.meter = 0;
-    this.state = 'idle'; // idle, walk, jump, crouch, block, attack, hurt, ko, victory
+    this.state = 'idle'; // idle, walk, dash, jump, crouch, block, attack, hurt, knockdown, wakeup, ko, victory
     this.isCrouching = false;
     this.isBlocking = false;
+    this.usingDedicatedBlock = false;
     this.isGrounded = true;
 
-    // Timers
-    this.stateTimer = 0;
+    // Timers & combat state
     this.stunTimer = 0;
+    this.dizzyTimer = 0;
     this.hitFlashTimer = 0;
     this.slowTimer = 0;
+    this.speedBoostTimer = 0;
+    this.buffTimer = 0;
+    this.buffAtkMult = 1;
+    this.buffDefMult = 1;
+    this.buffSpeedMult = 1;
+    this.buffTint = null;
+    this.phasingTimer = 0;
+    this.invulnTimer = 0;
+    this.dashTimer = 0;
+    this.dashDir = 1;
+    this.dashIsBack = false;
+    this.afterimageTimer = 0;
+    this.knockdownTimer = 0;
+    this.wakeupTimer = 0;
+    this.knockdownBounced = false;
     this.comboCount = 0;
     this.comboResetTimer = 0;
-    this.cooldowns = { special1: 0, special2: 0 };
+    this.hitsTakenInCombo = 0;
+    this.cooldowns = { special1: 0, special2: 0, dash: 0 };
+
+    // Double-tap dash tracker
+    this._lastDirTap = { dir: 0, time: 0 };
+    this._prevLeft = false;
+    this._prevRight = false;
+
+    // Per-fighter round counters
+    this.throwIndex = 0;
+    this.beltColorIdx = 0;
 
     // Active attack state
     this.currentMoveKey = null;
     this.currentMove = null;
     this.attackElapsed = 0;
     this.attackHasHit = false;
+    this.attackLanded = false; // allows combo cancelling on hit!
     this.attackProjectileSpawned = false;
     this.attackHitIndex = 0;
     this.nextMultiHitAt = 0;
 
-    // Shadow ellipse on rooftop floor
-    this.shadow = scene.add.ellipse(this.x, GAME_CONFIG.GROUND_Y + 4, 118, 22, 0x050712, 0.58);
+    // Squash & stretch visual juice
+    this.scaleXMod = 1;
+    this.scaleYMod = 1;
+
+    // Shadow ellipse on floor
+    this.shadow = scene.add.ellipse(this.x, GAME_CONFIG.GROUND_Y + 4, 122, 22, 0x050712, 0.56);
     this.shadow.setDepth(5);
 
     // Main sprite
     this.sprite = scene.add.sprite(this.x, this.y, charDef.spriteKey, FRAME_INDEX.IDLE_1);
     this.sprite.setScale(GAME_CONFIG.SPRITE_SCALE);
     this.sprite.setDepth(10 + slot);
-    if (isMirrorAlt) {
-      this.sprite.setTint(0xd8e8ff);
-    }
 
-    // Visual aura for full super meter
-    this.superAura = scene.add.ellipse(this.x, this.y - 105, 130, 210, charDef.accentColor, 0);
+    // Visual aura for full super meter / buffs
+    this.superAura = scene.add.ellipse(this.x, this.y - 105, 134, 212, charDef.accentColor, 0);
     this.superAura.setDepth(9);
 
+    // Dizzy/stun floating badge (shown when flashed by Andre!)
+    this.dizzyBadge = scene.add.text(this.x, this.y - 215, '★ STORDITO ★', {
+      fontFamily: '"Press Start 2P", monospace',
+      fontSize: '9px',
+      color: '#fde047',
+      stroke: '#000000',
+      strokeThickness: 4,
+    }).setOrigin(0.5).setDepth(28).setVisible(false);
+
+    this._clearTint();
     this._applyFacing();
     this.playIdle();
   }
@@ -69,26 +110,46 @@ export class Fighter {
     this.vx = 0;
     this.vy = 0;
     this.facing = facing;
-    this.hp = GAME_CONFIG.MAX_HP;
-    // Keep 35% of meter between rounds like classic arcade fighters!
-    this.meter = Math.min(GAME_CONFIG.MAX_METER, Math.floor(this.meter * 0.4));
+    this.hp = this.maxHp;
+    // Keep 35% of meter between rounds like classic arcade fighters
+    this.meter = Math.min(GAME_CONFIG.MAX_METER, Math.floor(this.meter * 0.35));
     this.state = 'idle';
     this.isCrouching = false;
     this.isBlocking = false;
+    this.usingDedicatedBlock = false;
     this.isGrounded = true;
     this.stunTimer = 0;
+    this.dizzyTimer = 0;
     this.hitFlashTimer = 0;
     this.slowTimer = 0;
+    this.speedBoostTimer = 0;
+    this.buffTimer = 0;
+    this.buffAtkMult = 1;
+    this.buffDefMult = 1;
+    this.buffSpeedMult = 1;
+    this.buffTint = null;
+    this.phasingTimer = 0;
+    this.invulnTimer = 0;
+    this.dashTimer = 0;
+    this.knockdownTimer = 0;
+    this.wakeupTimer = 0;
+    this.knockdownBounced = false;
     this.comboCount = 0;
     this.comboResetTimer = 0;
-    this.cooldowns = { special1: 0, special2: 0 };
+    this.hitsTakenInCombo = 0;
+    this.throwIndex = 0;
+    this.cooldowns = { special1: 0, special2: 0, dash: 0 };
     this.currentMoveKey = null;
     this.currentMove = null;
     this.attackElapsed = 0;
     this.attackHasHit = false;
+    this.attackLanded = false;
     this.attackProjectileSpawned = false;
+    this.scaleXMod = 1;
+    this.scaleYMod = 1;
     this.sprite.setAlpha(1);
     this.sprite.setAngle(0);
+    this.dizzyBadge.setVisible(false);
     this._clearTint();
     this._applyFacing();
     this.playIdle();
@@ -96,13 +157,32 @@ export class Fighter {
   }
 
   _clearTint() {
-    if (this.isMirrorAlt) {
-      this.sprite.setTint(0xd8e8ff);
+    if (this.phasingTimer > 0) {
+      this.sprite.setTint(0xd8b4fe);
+    } else if (this.buffTimer > 0 && this.buffTint) {
+      this.sprite.setTint(this.buffTint);
+    } else if (this.speedBoostTimer > 0) {
+      this.sprite.setTint(0xfef08a);
     } else if (this.slowTimer > 0) {
       this.sprite.setTint(0x9be7ff);
+    } else if (this.isMirrorAlt) {
+      this.sprite.setTint(0xc7d2fe);
     } else {
       this.sprite.clearTint();
     }
+  }
+
+  applyBuff({ durationMs = 6000, atkMult = 1, defMult = 1, speedMult = 1, tint = 0xfef08a }) {
+    this.buffTimer = Math.max(this.buffTimer, durationMs);
+    this.buffAtkMult = atkMult;
+    this.buffDefMult = defMult;
+    this.buffSpeedMult = speedMult;
+    this.buffTint = tint;
+    this._clearTint();
+  }
+
+  getAttackMultiplier() {
+    return this.derived.damageMult * (this.buffTimer > 0 ? this.buffAtkMult : 1);
   }
 
   _applyFacing() {
@@ -123,7 +203,8 @@ export class Fighter {
     if (this.sprite.anims.currentAnim?.key !== animKey) {
       this.sprite.play(animKey);
     }
-    this.sprite.anims.msPerFrame = reverse ? 150 : 125;
+    const baseMs = reverse ? 135 : 108;
+    this.sprite.anims.msPerFrame = this.speedBoostTimer > 0 ? Math.round(baseMs * 0.78) : baseMs;
   }
 
   setStaticFrame(frameIdx) {
@@ -134,11 +215,20 @@ export class Fighter {
   }
 
   addMeter(amount) {
-    this.meter = Math.min(GAME_CONFIG.MAX_METER, this.meter + amount);
+    const scaled = Math.max(1, Math.round(amount * this.derived.meterMult));
+    this.meter = Math.min(GAME_CONFIG.MAX_METER, this.meter + scaled);
   }
 
   isAttacking() {
     return this.state === 'attack';
+  }
+
+  isProjectileImmune() {
+    return this.phasingTimer > 0 || this.invulnTimer > 0 || this.state === 'knockdown' || this.state === 'wakeup';
+  }
+
+  isInvulnerable() {
+    return this.invulnTimer > 0 || this.state === 'knockdown' || this.state === 'ko' || this.state === 'victory';
   }
 
   isInActiveFrames() {
@@ -150,24 +240,27 @@ export class Fighter {
   }
 
   getPushbox() {
+    if (this.phasingTimer > 0) {
+      return { x: -9999, y: -9999, w: 0, h: 0 };
+    }
     const w = 64;
     const h = this.isCrouching ? 120 : 185;
     return { x: this.x - w / 2, y: this.y - h, w, h };
   }
 
   getHurtbox() {
-    if (this.state === 'ko') {
+    if (this.state === 'ko' || this.state === 'knockdown') {
       return { x: this.x - 60, y: this.y - 40, w: 120, h: 40 };
     }
     const w = this.isCrouching ? 84 : 78;
-    const h = this.isCrouching ? 132 : this.isGrounded ? 198 : 162;
+    const h = this.isCrouching ? 122 : this.isGrounded ? 196 : 162;
     return { x: this.x - w / 2, y: this.y - h, w, h };
   }
 
   getGuardbox() {
     if (!this.isBlocking) return null;
     const w = 44;
-    const h = this.isCrouching ? 124 : 184;
+    const h = this.isCrouching ? 120 : 184;
     const gx = this.facing === 1 ? this.x + 6 : this.x - 6 - w;
     return { x: gx, y: this.y - h, w, h };
   }
@@ -179,14 +272,60 @@ export class Fighter {
     return { x, y: this.y + hb.y, w: hb.w, h: hb.h };
   }
 
-  canAct() {
-    return (
-      this.state === 'idle' ||
-      this.state === 'walk' ||
-      this.state === 'crouch' ||
-      this.state === 'block' ||
-      this.state === 'jump'
+  canCancelInto(nextMoveKey) {
+    if (this.state !== 'attack' || !this.currentMove || !this.attackLanded) return false;
+    if (!this.currentMove.cancelInto) return false;
+    return this.currentMove.cancelInto.includes(nextMoveKey);
+  }
+
+  _spawnAfterimage(tint = null, alpha = 0.48) {
+    const ghost = this.scene.add.image(
+      Math.round(this.x),
+      Math.round(this.y),
+      this.charDef.spriteKey,
+      this.sprite.frame.name
     );
+    ghost.setOrigin(this.sprite.originX, this.sprite.originY);
+    ghost.setFlipX(this.sprite.flipX);
+    ghost.setScale(this.sprite.scaleX, this.sprite.scaleY);
+    ghost.setDepth(this.sprite.depth - 1);
+    ghost.setTint(tint ?? this.charDef.accentColor);
+    ghost.setAlpha(alpha);
+    this.scene.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      duration: 210,
+      ease: 'Power2',
+      onComplete: () => ghost.destroy(),
+    });
+  }
+
+  startDash(dir) {
+    if (!this.isGrounded || this.cooldowns.dash > 0) return false;
+    const isBack = dir !== this.facing;
+    this.state = 'dash';
+    this.dashDir = dir;
+    this.dashIsBack = isBack;
+    this.dashTimer = isBack ? 210 : 230;
+    this.cooldowns.dash = isBack ? 390 : 320;
+    this.isBlocking = false;
+    this.isCrouching = false;
+    this.afterimageTimer = 0;
+
+    const boostMult = this.speedBoostTimer > 0 ? 1.25 : 1.0;
+    const speed = this.derived.dashSpeed * (isBack ? 0.84 : 1.05) * boostMult;
+    this.vx = dir * speed;
+
+    if (isBack) {
+      this.invulnTimer = Math.max(this.invulnTimer, 130);
+    }
+
+    this.setStaticFrame(isBack ? FRAME_INDEX.DASH_BACK : FRAME_INDEX.DASH_FWD);
+    this.scaleXMod = 1.08;
+    this.scaleYMod = 0.93;
+    this.scene.spawnVFX('vfx_dust', this.x - dir * 24, GAME_CONFIG.GROUND_Y - 18, 0.62, 260, dir < 0);
+    SoundFX.playDash();
+    return true;
   }
 
   startAttack(moveKey) {
@@ -210,13 +349,27 @@ export class Fighter {
     this.currentMove = move;
     this.attackElapsed = 0;
     this.attackHasHit = false;
+    this.attackLanded = false;
     this.attackProjectileSpawned = false;
     this.attackHitIndex = 0;
     this.nextMultiHitAt = move.startupMs;
     this.isBlocking = false;
+    this.isCrouching = moveKey === 'crouch_light' || moveKey === 'crouch_heavy';
 
     if (this.isGrounded) {
-      this.vx = 0;
+      this.vx = move.lungeVx ? this.facing * move.lungeVx : 0;
+    }
+
+    // Phasing ghost activation (Nick Super)
+    if (move.phasing) {
+      this.phasingTimer = move.startupMs + move.activeMs + 80;
+      this.afterimageTimer = 0;
+      this._clearTint();
+    }
+
+    // Speed boost activation (Nick Super)
+    if (move.speedBoostMs) {
+      this.speedBoostTimer = Math.max(this.speedBoostTimer, move.speedBoostMs);
     }
 
     // Play startup sound / swing sound
@@ -224,21 +377,24 @@ export class Fighter {
     else if (move.sfx === 'cash') SoundFX.playCash();
     else if (move.sfx === 'sanitizer') SoundFX.playSanitizer();
     else if (move.sfx === 'glove_snap') SoundFX.playGloveSnap();
+    else if (move.sfx === 'throw') SoundFX.playThrow();
     else if (move.sfx === 'heavy') SoundFX.playSwing(true);
     else if (move.sfx === 'light' || move.sfx === 'slap') SoundFX.playSwing(false);
 
-    // Show move name callout for specials
+    // Show Italian move callout for specials & supers
     if (moveKey === 'special1' || moveKey === 'special2' || moveKey === 'super') {
-      this.scene.showMoveCallout(this, move.name);
+      this.scene.showMoveCallout(this, move.callout || move.name);
     }
 
-    // Brief startup anticipation frame before active strike
-    if (moveKey === 'crouch_heavy') {
+    // Proper multi-phase windup frame!
+    if (move.windupFrame !== undefined) {
+      this.setStaticFrame(move.windupFrame);
+    } else if (moveKey === 'crouch_heavy' || moveKey === 'crouch_light') {
       this.setStaticFrame(FRAME_INDEX.CROUCH);
     } else if (moveKey === 'jump_attack') {
       this.setStaticFrame(FRAME_INDEX.JUMP);
     } else {
-      this.setStaticFrame(FRAME_INDEX.IDLE_2);
+      this.setStaticFrame(FRAME_INDEX.LIGHT_WINDUP);
     }
 
     if (moveKey === 'super') {
@@ -259,17 +415,19 @@ export class Fighter {
     isLow = false,
     isOverhead = false,
     heavy = false,
+    knockdown = false,
     slowMs = 0,
+    dizzyMs = 0,
     splashVfx = false,
     hitX = null,
     hitY = null,
   }) {
-    if (this.state === 'ko' || this.state === 'victory') return { blocked: false, ko: false };
+    if (this.isInvulnerable()) return { blocked: false, ko: false, ignored: true };
 
-    // Geometric guard check: must be blocking, facing attacker, and matching high/low stance (dedicated block handles all!)
+    // Guard check: blocking while facing attacker (dedicated block guards all; back-block checks high/low)
     const facingAttacker = this.facing !== attackerFacing;
     let blocked = false;
-    if (this.isBlocking && facingAttacker) {
+    if (this.isBlocking && facingAttacker && this.dizzyTimer <= 0) {
       if (this.usingDedicatedBlock) {
         blocked = true;
       } else if (isLow) {
@@ -290,19 +448,31 @@ export class Fighter {
       this.stunTimer = blockstunMs;
       this.vx = attackerFacing * (knockback * 0.55);
       this.setStaticFrame(FRAME_INDEX.BLOCK);
+      this.scaleXMod = 0.92;
+      this.scaleYMod = 1.05;
       SoundFX.playBlock();
-      this.scene.spawnVFX('vfx_block_spark', sx, sy, 0.72, 220);
-      return { blocked: true, ko: false };
+      this.scene.spawnVFX('vfx_block_spark', sx, sy, 0.78, 220);
+      return { blocked: true, ko: false, ignored: false };
     }
 
-    // Direct hit!
-    this.hp = Math.max(0, this.hp - damage);
-    this.addMeter(Math.max(4, Math.floor(damage * 0.6)));
+    // Combo damage scaling & defense buff + forced knockdown on 4th consecutive hit!
+    this.hitsTakenInCombo++;
+    const scaleCurve = [1.0, 0.88, 0.76, 0.65, 0.52];
+    const comboScale = scaleCurve[Math.min(this.hitsTakenInCombo - 1, scaleCurve.length - 1)];
+    const defMult = this.buffTimer > 0 ? this.buffDefMult : 1.0;
+    const finalDamage = Math.max(1, Math.round(damage * comboScale * defMult));
+    const triggerKnockdown = (knockdown || this.hitsTakenInCombo >= 4) && dizzyMs <= 0;
+
+    this.hp = Math.max(0, this.hp - finalDamage);
+    this.addMeter(Math.max(4, Math.floor(finalDamage * 0.62)));
     this.currentMove = null;
     this.currentMoveKey = null;
     this.isBlocking = false;
-    this.hitFlashTimer = 110;
+    this.phasingTimer = 0;
+    this.hitFlashTimer = 115;
     this.sprite.setTintFill(0xffffff);
+    this.scaleXMod = 0.88;
+    this.scaleYMod = 1.1;
 
     if (slowMs > 0) {
       this.slowTimer = Math.max(this.slowTimer, slowMs);
@@ -314,26 +484,46 @@ export class Fighter {
       this.isGrounded = false;
     }
 
-    SoundFX.playHit(heavy);
+    SoundFX.playHit(heavy || triggerKnockdown);
     if (splashVfx) {
-      this.scene.spawnVFX('vfx_sanitizer_splash', sx, sy, 0.9, 320);
+      this.scene.spawnVFX('vfx_sanitizer_splash', sx, sy, 0.95, 320);
     }
-    this.scene.spawnVFX('vfx_hit_spark', sx, sy, heavy ? 1.05 : 0.72, heavy ? 220 : 165);
+    this.scene.spawnVFX('vfx_hit_spark', sx, sy, heavy || triggerKnockdown ? 1.12 : 0.75, heavy ? 230 : 170);
 
     if (this.hp <= 0) {
       this.state = 'ko';
       this.stunTimer = 9999;
-      this.vy = -340;
-      this.vx = attackerFacing * Math.max(300, knockback);
+      this.dizzyTimer = 0;
+      this.vy = -370;
+      this.vx = attackerFacing * Math.max(320, knockback);
       this.isGrounded = false;
-      this.setStaticFrame(FRAME_INDEX.HURT);
-      return { blocked: false, ko: true };
+      this.setStaticFrame(FRAME_INDEX.KNOCKDOWN);
+      return { blocked: false, ko: true, ignored: false, heavy: true };
+    }
+
+    if (triggerKnockdown) {
+      this.state = 'knockdown';
+      this.knockdownTimer = 500;
+      this.knockdownBounced = false;
+      this.hitsTakenInCombo = 0;
+      this.dizzyTimer = 0;
+      this.vy = Math.min(launchY || -290, -270);
+      this.vx = attackerFacing * Math.max(270, knockback);
+      this.isGrounded = false;
+      this.setStaticFrame(FRAME_INDEX.KNOCKDOWN);
+      return { blocked: false, ko: false, ignored: false, heavy: true, knockdown: true };
     }
 
     this.state = 'hurt';
-    this.stunTimer = hitstunMs;
+    if (dizzyMs > 0) {
+      this.dizzyTimer = dizzyMs;
+      this.stunTimer = Math.max(hitstunMs, dizzyMs);
+    } else {
+      this.dizzyTimer = 0;
+      this.stunTimer = hitstunMs;
+    }
     this.setStaticFrame(FRAME_INDEX.HURT);
-    return { blocked: false, ko: false };
+    return { blocked: false, ko: false, ignored: false, heavy };
   }
 
   setVictory() {
@@ -343,18 +533,58 @@ export class Fighter {
     this.currentMoveKey = null;
     this.isBlocking = false;
     this.isCrouching = false;
+    this.phasingTimer = 0;
+    this.sprite.setAlpha(1);
+    this._clearTint();
     this.setStaticFrame(FRAME_INDEX.VICTORY);
   }
 
   update(dtMs, input, opponent, canControl = true) {
     const dt = dtMs / 1000;
 
+    // Smooth squash & stretch recovery
+    this.scaleXMod += (1 - this.scaleXMod) * Math.min(1, dt * 14);
+    this.scaleYMod += (1 - this.scaleYMod) * Math.min(1, dt * 14);
+
     // Cooldowns & status timers
     if (this.cooldowns.special1 > 0) this.cooldowns.special1 = Math.max(0, this.cooldowns.special1 - dtMs);
     if (this.cooldowns.special2 > 0) this.cooldowns.special2 = Math.max(0, this.cooldowns.special2 - dtMs);
+    if (this.cooldowns.dash > 0) this.cooldowns.dash = Math.max(0, this.cooldowns.dash - dtMs);
+    if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dtMs);
+
     if (this.slowTimer > 0) {
       this.slowTimer = Math.max(0, this.slowTimer - dtMs);
       if (this.slowTimer === 0 && this.hitFlashTimer <= 0) this._clearTint();
+    }
+    if (this.speedBoostTimer > 0) {
+      this.speedBoostTimer = Math.max(0, this.speedBoostTimer - dtMs);
+      if (this.speedBoostTimer === 0 && this.hitFlashTimer <= 0) this._clearTint();
+    }
+    if (this.buffTimer > 0) {
+      this.buffTimer = Math.max(0, this.buffTimer - dtMs);
+      if (this.buffTimer === 0) {
+        this.buffAtkMult = 1;
+        this.buffDefMult = 1;
+        this.buffSpeedMult = 1;
+        this.buffTint = null;
+        if (this.hitFlashTimer <= 0) this._clearTint();
+      }
+    }
+    if (this.dizzyTimer > 0) {
+      this.dizzyTimer = Math.max(0, this.dizzyTimer - dtMs);
+    }
+    if (this.phasingTimer > 0) {
+      this.phasingTimer = Math.max(0, this.phasingTimer - dtMs);
+      this.sprite.setAlpha(0.55);
+      this.afterimageTimer -= dtMs;
+      if (this.afterimageTimer <= 0) {
+        this.afterimageTimer = 55;
+        this._spawnAfterimage(0xc084fc, 0.55);
+      }
+      if (this.phasingTimer === 0) {
+        this.sprite.setAlpha(1);
+        this._clearTint();
+      }
     }
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dtMs);
@@ -382,19 +612,59 @@ export class Fighter {
       }
     } else if (this.state === 'victory') {
       this.vx = 0;
+    } else if (this.state === 'knockdown') {
+      this.vx *= Math.pow(0.09, dt);
+      if (this.isGrounded) {
+        this.setStaticFrame(FRAME_INDEX.KO);
+        this.knockdownTimer -= dtMs;
+        if (this.knockdownTimer <= 0) {
+          this.state = 'wakeup';
+          this.wakeupTimer = 310;
+          this.invulnTimer = 390;
+          this.vx = 0;
+          this.setStaticFrame(FRAME_INDEX.WAKEUP);
+        }
+      }
+    } else if (this.state === 'wakeup') {
+      this.wakeupTimer -= dtMs;
+      this.vx = 0;
+      if (this.wakeupTimer <= 0) {
+        this.state = 'idle';
+        this.playIdle();
+      }
     } else if (this.state === 'hurt') {
       this.stunTimer -= dtMs;
       this.vx *= Math.pow(0.02, dt);
       if (this.stunTimer <= 0 && this.isGrounded) {
         this.state = 'idle';
+        this.hitsTakenInCombo = 0;
+        this.playIdle();
+      }
+    } else if (this.state === 'dash') {
+      this.dashTimer -= dtMs;
+      this.afterimageTimer -= dtMs;
+      if (this.afterimageTimer <= 0) {
+        this.afterimageTimer = 58;
+        this._spawnAfterimage(this.charDef.accentColor, 0.36);
+      }
+      // Allow canceling forward dash into attacks!
+      if (canControl && !this.dashIsBack && this._tryAttackInput(input)) {
+        // transitioned into attack
+      } else if (this.dashTimer <= 0) {
+        this.vx *= 0.25;
+        this.state = 'idle';
         this.playIdle();
       }
     } else if (this.state === 'attack' && this.currentMove) {
-      this._updateAttack(dtMs, dt);
+      // Combo cancelling on hit!
+      if (canControl && this.attackLanded && this._tryCancelInput(input)) {
+        // cancelled smoothly into next move
+      } else {
+        this._updateAttack(dtMs, dt);
+      }
     } else if (canControl) {
       this._updateControl(dtMs, dt, input, opponent);
     } else {
-      // Round intro/freeze neutral idle
       this.vx *= Math.pow(0.005, dt);
       this.isBlocking = false;
       this.isCrouching = false;
@@ -403,6 +673,10 @@ export class Fighter {
         this.playIdle();
       }
     }
+
+    // Track left/right edges for double-tap dash
+    this._prevLeft = !!input.left;
+    this._prevRight = !!input.right;
 
     // Physics integration
     if (!this.isGrounded) {
@@ -414,16 +688,27 @@ export class Fighter {
     // Ground landing
     if (this.y >= GAME_CONFIG.GROUND_Y) {
       this.y = GAME_CONFIG.GROUND_Y;
+      const impactVy = this.vy;
       this.vy = 0;
       if (!this.isGrounded) {
         this.isGrounded = true;
-        if (this.state === 'jump' || (this.state === 'attack' && this.currentMoveKey === 'jump_attack')) {
+        if (this.state === 'knockdown' && !this.knockdownBounced && impactVy > 180) {
+          this.knockdownBounced = true;
+          this.scene.spawnVFX('vfx_dust', this.x, GAME_CONFIG.GROUND_Y - 12, 0.82, 280);
+          SoundFX.playHit(false);
+          this.scene.cameras.main.shake(90, 0.0045);
+          this.setStaticFrame(FRAME_INDEX.KO);
+        } else if (this.state === 'jump' || (this.state === 'attack' && this.currentMoveKey === 'jump_attack')) {
           this.state = 'idle';
           this.currentMove = null;
           this.currentMoveKey = null;
           this.vx = 0;
+          this.scaleXMod = 1.12;
+          this.scaleYMod = 0.88;
+          this.scene.spawnVFX('vfx_dust', this.x, GAME_CONFIG.GROUND_Y - 10, 0.55, 220);
           this.playIdle();
         } else if (this.state === 'ko') {
+          this.scene.spawnVFX('vfx_dust', this.x, GAME_CONFIG.GROUND_Y - 12, 0.9, 320);
           this.setStaticFrame(FRAME_INDEX.KO);
         }
       }
@@ -435,6 +720,53 @@ export class Fighter {
     this.syncVisuals(dtMs);
   }
 
+  _tryAttackInput(input) {
+    if (input.superJustPressed && this.isGrounded && this.meter >= GAME_CONFIG.MAX_METER) {
+      return this.startAttack('super');
+    }
+    if (input.special1JustPressed && this.isGrounded) {
+      return this.startAttack('special1');
+    }
+    if (input.special2JustPressed && this.isGrounded) {
+      return this.startAttack('special2');
+    }
+    if (!this.isGrounded && (input.lightJustPressed || input.heavyJustPressed)) {
+      return this.startAttack('jump_attack');
+    }
+    if (this.isGrounded && input.down && input.heavyJustPressed) {
+      return this.startAttack('crouch_heavy');
+    }
+    if (this.isGrounded && input.down && input.lightJustPressed) {
+      return this.startAttack('crouch_light');
+    }
+    if (this.isGrounded && input.heavyJustPressed) {
+      return this.startAttack('heavy');
+    }
+    if (this.isGrounded && input.lightJustPressed) {
+      return this.startAttack('light');
+    }
+    return false;
+  }
+
+  _tryCancelInput(input) {
+    if (input.superJustPressed && this.canCancelInto('super') && this.meter >= GAME_CONFIG.MAX_METER) {
+      return this.startAttack('super');
+    }
+    if (input.special1JustPressed && this.canCancelInto('special1')) {
+      return this.startAttack('special1');
+    }
+    if (input.special2JustPressed && this.canCancelInto('special2')) {
+      return this.startAttack('special2');
+    }
+    if (input.down && input.heavyJustPressed && this.canCancelInto('crouch_heavy')) {
+      return this.startAttack('crouch_heavy');
+    }
+    if (input.heavyJustPressed && this.canCancelInto('heavy')) {
+      return this.startAttack('heavy');
+    }
+    return false;
+  }
+
   _updateAttack(dtMs, dt) {
     const move = this.currentMove;
     this.attackElapsed += dtMs;
@@ -443,22 +775,28 @@ export class Fighter {
     const inActive = this.attackElapsed >= move.startupMs && this.attackElapsed < move.startupMs + move.activeMs;
 
     if (inActive) {
-      // Alternate frames during multi-hit supers for dynamic animation!
-      if (move.altFrame !== undefined && Math.floor(this.attackElapsed / 110) % 2 === 1) {
+      // Dynamic multi-frame active pose (finisher frame on last hit of multi-hit super!)
+      const isLastHit = move.multiHits && this.attackHitIndex >= move.multiHits;
+      if (isLastHit && move.finisherFrame !== undefined) {
+        this.setStaticFrame(move.finisherFrame);
+      } else if (move.altFrame !== undefined && Math.floor(this.attackElapsed / 100) % 2 === 1) {
         this.setStaticFrame(move.altFrame);
       } else {
         this.setStaticFrame(move.frame);
       }
 
-      // Forward rush movement (e.g. Glove Snap Flurry, Nick Super)
+      // Forward rush movement
       if (move.dashSpeed) {
-        this.vx = this.facing * move.dashSpeed;
+        const dashFactor = isLastHit && move.finisherFrame !== undefined ? 0.35 : 1.0;
+        this.vx = this.facing * move.dashSpeed * dashFactor;
+      } else if (this.isGrounded) {
+        this.vx *= Math.pow(0.02, dt);
       }
 
       // Spawn projectile on entering active frames
       if (move.projectile && !this.attackProjectileSpawned) {
         this.attackProjectileSpawned = true;
-        this.scene.spawnMoveProjectile(this, move.projectile);
+        this._spawnConfiguredProjectile(move.projectile);
       }
 
       // Super special projectile/beam waves
@@ -467,16 +805,16 @@ export class Fighter {
         this.scene.spawnSuperEffects(this, move);
       }
 
-      // Multi-hit reset window (the attack-span trick from the video!)
+      // Multi-hit reset window
       if (move.multiHits && move.multiHits > 1) {
         const hitSpacing = move.activeMs / move.multiHits;
         if (this.attackElapsed >= this.nextMultiHitAt) {
           this.attackHasHit = false;
           this.attackHitIndex++;
           this.nextMultiHitAt += hitSpacing;
-          if (move.superType === 'nick_hustle' && this.attackHitIndex > 1) {
-            SoundFX.playBelt();
-          } else if (this.currentMoveKey === 'special2' && this.charDef.id === 'juan' && this.attackHitIndex > 1) {
+          if (move.superType === 'nick_phase' && this.attackHitIndex > 1) {
+            SoundFX.playDash();
+          } else if (this.currentMoveKey === 'special2' && this.charDef.id === 'mysterious' && this.attackHitIndex > 1) {
             SoundFX.playGloveSnap();
           }
         }
@@ -490,6 +828,7 @@ export class Fighter {
       this.currentMove = null;
       this.currentMoveKey = null;
       this.vx = 0;
+      this.isCrouching = false;
       if (this.isGrounded) {
         this.state = 'idle';
         this.playIdle();
@@ -500,8 +839,24 @@ export class Fighter {
     }
   }
 
+  _spawnConfiguredProjectile(projDef) {
+    if (projDef.type === 'alternating_quit' && projDef.alternates?.length) {
+      const chosen = projDef.alternates[this.throwIndex % projDef.alternates.length];
+      this.throwIndex++;
+      this.scene.spawnMoveProjectile(this, chosen);
+      return;
+    }
+    if (projDef.cycleBeltColor) {
+      const tint = BELT_COLORS[this.beltColorIdx % BELT_COLORS.length];
+      this.beltColorIdx++;
+      this.scene.spawnMoveProjectile(this, { ...projDef, tint });
+      return;
+    }
+    this.scene.spawnMoveProjectile(this, projDef);
+  }
+
   _updateControl(dtMs, dt, input, opponent) {
-    // Check stun from blockstun
+    // Check blockstun
     if (this.stunTimer > 0) {
       this.stunTimer = Math.max(0, this.stunTimer - dtMs);
       this.vx *= Math.pow(0.03, dt);
@@ -511,34 +866,16 @@ export class Fighter {
     }
 
     const slowMult = this.slowTimer > 0 ? 0.72 : 1.0;
+    const boostMult = (this.speedBoostTimer > 0 ? 1.28 : 1.0) * (this.buffTimer > 0 ? this.buffSpeedMult : 1.0);
+    const speedMult = slowMult * boostMult;
     const movingRight = input.right && !input.left;
     const movingLeft = input.left && !input.right;
     const holdingBack = (this.facing === 1 && movingLeft) || (this.facing === -1 && movingRight);
 
     // Attack inputs take priority!
-    if (input.superJustPressed && this.isGrounded && this.meter >= GAME_CONFIG.MAX_METER) {
-      if (this.startAttack('super')) return;
-    }
-    if (input.special1JustPressed && this.isGrounded) {
-      if (this.startAttack('special1')) return;
-    }
-    if (input.special2JustPressed && this.isGrounded) {
-      if (this.startAttack('special2')) return;
-    }
-    if (!this.isGrounded && (input.lightJustPressed || input.heavyJustPressed)) {
-      if (this.startAttack('jump_attack')) return;
-    }
-    if (this.isGrounded && input.down && input.heavyJustPressed) {
-      if (this.startAttack('crouch_heavy')) return;
-    }
-    if (this.isGrounded && input.heavyJustPressed) {
-      if (this.startAttack('heavy')) return;
-    }
-    if (this.isGrounded && input.lightJustPressed) {
-      if (this.startAttack('light')) return;
-    }
+    if (this._tryAttackInput(input)) return;
 
-    // Air control (limited drift)
+    // Air state
     if (!this.isGrounded) {
       this.state = 'jump';
       this.isBlocking = false;
@@ -547,7 +884,27 @@ export class Fighter {
       return;
     }
 
-    // Blocking (dedicated block button OR holding back when opponent is attacking or projectile incoming)
+    // Double-tap dash detection (or explicit dash button)
+    const now = this.scene.time.now;
+    const justLeft = input.left && !this._prevLeft;
+    const justRight = input.right && !this._prevRight;
+    if (justRight) {
+      if (this._lastDirTap.dir === 1 && now - this._lastDirTap.time < 240) {
+        this._lastDirTap.dir = 0;
+        if (this.startDash(1)) return;
+      } else {
+        this._lastDirTap = { dir: 1, time: now };
+      }
+    } else if (justLeft) {
+      if (this._lastDirTap.dir === -1 && now - this._lastDirTap.time < 240) {
+        this._lastDirTap.dir = 0;
+        if (this.startDash(-1)) return;
+      } else {
+        this._lastDirTap = { dir: -1, time: now };
+      }
+    }
+
+    // Blocking (dedicated block button OR holding back when threat incoming)
     const threatIncoming =
       opponent.isAttacking() || this.scene.hasIncomingProjectileFor(this);
     const wantsBlock = input.block || (holdingBack && threatIncoming);
@@ -571,10 +928,13 @@ export class Fighter {
       this.isCrouching = false;
       this.state = 'jump';
       this.vy = this.charDef.jumpVelocity;
-      if (movingRight) this.vx = this.charDef.walkSpeed * 0.92 * slowMult;
-      else if (movingLeft) this.vx = -this.charDef.walkSpeed * 0.92 * slowMult;
+      if (movingRight) this.vx = this.derived.walkSpeed * 0.94 * speedMult;
+      else if (movingLeft) this.vx = -this.derived.walkSpeed * 0.94 * speedMult;
       else this.vx = 0;
+      this.scaleXMod = 0.88;
+      this.scaleYMod = 1.12;
       this.setStaticFrame(FRAME_INDEX.JUMP);
+      this.scene.spawnVFX('vfx_dust', this.x, GAME_CONFIG.GROUND_Y - 10, 0.52, 220);
       SoundFX.playSwing(false);
       return;
     }
@@ -592,12 +952,12 @@ export class Fighter {
 
     // Horizontal walk
     if (movingRight) {
-      const speed = (this.facing === 1 ? this.charDef.walkSpeed : this.charDef.backWalkSpeed) * slowMult;
+      const speed = (this.facing === 1 ? this.derived.walkSpeed : this.derived.backWalkSpeed) * speedMult;
       this.vx = speed;
       this.state = 'walk';
       this.playWalk(this.facing !== 1);
     } else if (movingLeft) {
-      const speed = (this.facing === -1 ? this.charDef.walkSpeed : this.charDef.backWalkSpeed) * slowMult;
+      const speed = (this.facing === -1 ? this.derived.walkSpeed : this.derived.backWalkSpeed) * speedMult;
       this.vx = -speed;
       this.state = 'walk';
       this.playWalk(this.facing !== -1);
@@ -610,21 +970,47 @@ export class Fighter {
 
   syncVisuals() {
     this.sprite.setPosition(Math.round(this.x), Math.round(this.y));
+    this.sprite.setScale(
+      GAME_CONFIG.SPRITE_SCALE * this.scaleXMod,
+      GAME_CONFIG.SPRITE_SCALE * this.scaleYMod
+    );
+
+    // Wakeup invulnerability subtle flicker
+    if (this.invulnTimer > 0 && this.phasingTimer <= 0) {
+      this.sprite.setAlpha(Math.floor(this.scene.time.now / 55) % 2 === 0 ? 0.55 : 1);
+    } else if (this.phasingTimer <= 0) {
+      this.sprite.setAlpha(1);
+    }
 
     // Ground shadow shrinks slightly when airborne
     const heightAboveGround = Math.max(0, GAME_CONFIG.GROUND_Y - this.y);
-    const shadowScale = Math.max(0.45, 1 - heightAboveGround / 360);
+    const shadowScale = Math.max(0.42, 1 - heightAboveGround / 360);
     this.shadow.setPosition(Math.round(this.x), GAME_CONFIG.GROUND_Y + 4);
     this.shadow.setScale(shadowScale, shadowScale * 0.9);
     this.shadow.setAlpha(0.55 * shadowScale);
 
-    // Glowing super-ready aura pulse
-    if (this.meter >= GAME_CONFIG.MAX_METER && this.state !== 'ko') {
-      const pulse = 0.14 + Math.sin(this.scene.time.now * 0.01) * 0.08;
+    // Glowing aura when super meter is full, speed boost, or buff active
+    if ((this.meter >= GAME_CONFIG.MAX_METER || this.speedBoostTimer > 0 || this.buffTimer > 0) && this.state !== 'ko') {
+      const pulse = 0.14 + Math.sin(this.scene.time.now * 0.012) * 0.08;
+      const auraColor = this.buffTimer > 0 && this.buffTint
+        ? this.buffTint
+        : this.speedBoostTimer > 0
+          ? 0xfef08a
+          : this.charDef.accentColor;
+      this.superAura.setFillStyle(auraColor);
       this.superAura.setPosition(Math.round(this.x), Math.round(this.y - 102));
       this.superAura.setAlpha(pulse);
     } else {
       this.superAura.setAlpha(0);
+    }
+
+    // Floating dizzy badge when stunned by Andre's camera flash
+    if (this.dizzyTimer > 0 && this.state === 'hurt') {
+      this.dizzyBadge
+        .setVisible(true)
+        .setPosition(Math.round(this.x), Math.round(this.y - 216 + Math.sin(this.scene.time.now * 0.02) * 5));
+    } else {
+      this.dizzyBadge.setVisible(false);
     }
   }
 
@@ -632,5 +1018,6 @@ export class Fighter {
     this.sprite.destroy();
     this.shadow.destroy();
     this.superAura.destroy();
+    this.dizzyBadge.destroy();
   }
 }

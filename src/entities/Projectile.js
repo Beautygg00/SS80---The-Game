@@ -1,3 +1,4 @@
+import Phaser from 'phaser';
 import { GAME_CONFIG } from '../core/Config.js';
 
 export class Projectile {
@@ -9,6 +10,8 @@ export class Projectile {
     this.damage = config.damage;
     this.chipDamage = config.chipDamage ?? 2;
     this.knockback = config.knockback ?? 240;
+    this.launchY = config.launchY ?? 0;
+    this.knockdown = !!config.knockdown;
     this.hitstunMs = config.hitstunMs ?? 260;
     this.slowMs = config.slowMs ?? 0;
     this.splashTexture = config.splashTexture ?? null;
@@ -17,6 +20,10 @@ export class Projectile {
     this.maxDist = config.maxDist ?? 720;
     this.returning = false;
     this.multiHit = !!config.multiHit;
+    this.isSuper = !!config.isSuper;
+    this.isHighBeam = !!config.isHighBeam;
+    this.smokeTrail = !!config.smokeTrail;
+    this.smokeTimer = 0;
     this.hitCooldownMs = config.hitCooldownMs ?? 130;
     this.hitCooldown = 0;
     this.lifetimeMs = config.lifetimeMs ?? 2400;
@@ -38,12 +45,16 @@ export class Projectile {
     this.sprite.setFlipX(this.facing === -1);
     this.sprite.setDepth(16);
 
+    if (config.tint !== undefined && config.tint !== 0xffffff) {
+      this.sprite.setTint(config.tint);
+    }
+
     if (config.stretchX) {
       this.sprite.setScale(config.stretchX, config.scale ?? 1.0);
     }
 
     this.boxW = config.boxW ?? Math.max(36, this.sprite.displayWidth * 0.75);
-    this.boxH = config.boxH ?? Math.max(32, this.sprite.displayHeight * 0.72);
+    this.boxH = config.boxH ?? Math.max(30, this.sprite.displayHeight * 0.70);
   }
 
   getHitbox() {
@@ -68,6 +79,15 @@ export class Projectile {
       this.sprite.angle += this.spinRate * 60 * dt * this.facing;
     }
 
+    // Subtle smoke puffs for lit cigarette projectile
+    if (this.smokeTrail) {
+      this.smokeTimer += dtMs;
+      if (this.smokeTimer >= 65) {
+        this.smokeTimer = 0;
+        this.scene.spawnVFX('vfx_dust', this.x - this.facing * 18, this.y - 6, 0.24, 240);
+      }
+    }
+
     // Boomerang belt return arc!
     if (this.boomerang && !this.returning && Math.abs(this.x - this.startX) >= this.maxDist) {
       this.returning = true;
@@ -75,15 +95,15 @@ export class Projectile {
       this.facing = -this.facing;
     }
 
-    if (this.returning && Math.abs(this.x - this.owner.x) < 42) {
+    if (this.returning && Math.abs(this.x - this.owner.x) < 44) {
       this.destroy();
       return;
     }
 
     if (
       this.ageMs >= this.lifetimeMs ||
-      this.x < -120 ||
-      this.x > GAME_CONFIG.STAGE_W + 120 ||
+      this.x < -140 ||
+      this.x > GAME_CONFIG.STAGE_W + 140 ||
       this.y < -80 ||
       this.y > GAME_CONFIG.GROUND_Y + 40
     ) {
