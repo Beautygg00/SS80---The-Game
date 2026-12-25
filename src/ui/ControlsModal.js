@@ -263,37 +263,39 @@ export class ControlsModal {
     const c = this.tabContent;
     const fighters = ROSTER_ORDER.map((id) => CHARACTERS[id]).filter(Boolean);
 
-    const cols = 2;
-    const cardW = 420;
-    const cardH = fighters.length <= 2 ? 280 : 142;
+    const cols = fighters.length <= 2 ? 2 : 3;
+    const cardW = cols === 2 ? 420 : 284;
+    const cardH = fighters.length <= 2 ? 280 : 148;
+    const gapX = 12;
+    const gapY = 12;
+    const totalW = cols * cardW + (cols - 1) * gapX;
+    const startX = GAME_CONFIG.VIEW_W / 2 - totalW / 2 + cardW / 2;
 
-    fighters.slice(0, 4).forEach((ch, idx) => {
+    fighters.slice(0, 6).forEach((ch, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      const cx = col === 0 ? 286 : 738;
-      const cy = fighters.length <= 2 ? 290 : 216 + row * 154;
+      const cx = startX + col * (cardW + gapX);
+      const cy = fighters.length <= 2 ? 290 : 216 + row * (cardH + gapY);
 
       c.add(s.add.rectangle(cx, cy, cardW, cardH, 0x070d1f, 0.96).setStrokeStyle(2.5, ch.accentColor));
-      c.add(s.add.text(cx, cy - cardH / 2 + 22, `${ch.name} — ${ch.title}`, {
+      c.add(s.add.text(cx, cy - cardH / 2 + 18, ch.name, {
         fontFamily: '"Russo One", sans-serif',
-        fontSize: '18px',
+        fontSize: cols === 2 ? '18px' : '16px',
         color: ch.accentHex,
       }).setOrigin(0.5));
 
       const lines = [
-        `Leggero [F / □]: ${ch.moves.light.name}`,
-        `Pesante [G / ○]: ${ch.heavyName || ch.moves.heavy.name}`,
-        `Basso [Giù+Pesante]: ${ch.moves.crouch_heavy.name} (Atterra)`,
-        `Special 1 [R / ×]: ${ch.special1Name}`,
-        `Special 2 [T / L2-R2]: ${ch.special2Name}`,
-        `SUPER [E / △]: ${ch.superName}`,
+        `Pesante [G/○]: ${ch.heavyName || ch.moves.heavy.name}`,
+        `SP1 [R/×]: ${ch.special1Name}`,
+        `SP2 [T/L2-R2]: ${ch.special2Name}`,
+        `SUPER [E/△]: ${ch.superName}`,
       ];
 
-      c.add(s.add.text(cx - cardW / 2 + 18, cy + 12, lines.join('\n'), {
+      c.add(s.add.text(cx - cardW / 2 + 12, cy + 12, lines.join('\n'), {
         fontFamily: 'sans-serif',
-        fontSize: fighters.length <= 2 ? '14px' : '11.5px',
+        fontSize: cols === 2 ? '14px' : '11.5px',
         color: '#e2e8f0',
-        lineSpacing: fighters.length <= 2 ? 11 : 4,
+        lineSpacing: cols === 2 ? 11 : 6,
       }).setOrigin(0, 0.5));
     });
   }

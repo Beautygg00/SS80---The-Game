@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_CONFIG, FRAME_INDEX, ROSTER_ORDER } from '../core/Config.js';
+import { GAME_CONFIG, FRAME_INDEX, ROSTER_ORDER, CHARACTERS } from '../core/Config.js';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -18,7 +18,7 @@ export class BootScene extends Phaser.Scene {
       strokeThickness: 6,
     }).setOrigin(0.5);
 
-    const sub = this.add.text(VIEW_W / 2, VIEW_H / 2 + 44, 'CARICAMENTO...', {
+    const sub = this.add.text(VIEW_W / 2, VIEW_H / 2 + 44, 'CARICAMENTO LOTTATORI...', {
       fontFamily: '"Press Start 2P", monospace',
       fontSize: '10px',
       color: '#94a3b8',
@@ -50,20 +50,15 @@ export class BootScene extends Phaser.Scene {
     this.load.image('fly_owner_idle', 'assets/fly_owner_idle.png');
     this.load.image('fly_owner_ko', 'assets/fly_owner_ko.png');
 
-    // Portraits & Cut-ins
-    this.load.image('nick_portrait', 'assets/nick_portrait.jpg');
-    this.load.image('mysterious_portrait', 'assets/mysterious_portrait.jpg');
-    this.load.image('nick_cutin', 'assets/nick_cutin.jpg');
-    this.load.image('mysterious_cutin', 'assets/mysterious_cutin.jpg');
-
-    // 32-frame 8x4 Fighter spritesheets (256x256 per frame)
-    this.load.spritesheet('nick_fighter', 'assets/nick_fighter.png', {
-      frameWidth: 256,
-      frameHeight: 256,
-    });
-    this.load.spritesheet('mysterious_fighter', 'assets/mysterious_fighter.png', {
-      frameWidth: 256,
-      frameHeight: 256,
+    // Automatically load portraits, cut-ins, and 32-frame 8x4 spritesheets for all fighters in ROSTER_ORDER!
+    ROSTER_ORDER.forEach((id) => {
+      const ch = CHARACTERS[id];
+      this.load.image(ch.portraitKey, `assets/${ch.portraitKey}.jpg`);
+      this.load.image(ch.cutinKey, `assets/${ch.cutinKey}.jpg`);
+      this.load.spritesheet(ch.spriteKey, `assets/${ch.spriteKey}.png`, {
+        frameWidth: 256,
+        frameHeight: 256,
+      });
     });
 
     // Projectiles & VFX
@@ -75,6 +70,10 @@ export class BootScene extends Phaser.Scene {
       'vfx_bottle',
       'vfx_dust',
       'vfx_clash',
+      'vfx_bike_wheel',
+      'vfx_drone',
+      'vfx_sickle',
+      'vfx_hammer',
       'vfx_sanitizer_glob',
       'vfx_sanitizer_splash',
       'vfx_hit_spark',
@@ -87,9 +86,9 @@ export class BootScene extends Phaser.Scene {
   }
 
   create() {
-    // 4-frame fluid idle & 4-frame fluid walk cycles for all fighters!
+    // 4-frame fluid idle & 4-frame fluid walk cycles for every fighter
     ROSTER_ORDER.forEach((id) => {
-      const sheetKey = `${id}_fighter`;
+      const sheetKey = CHARACTERS[id].spriteKey;
       if (!this.anims.exists(`${id}_idle`)) {
         this.anims.create({
           key: `${id}_idle`,

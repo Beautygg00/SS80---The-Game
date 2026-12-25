@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_CONFIG, CONTROLS_HELP } from '../core/Config.js';
+import { GAME_CONFIG, CHARACTERS, ROSTER_ORDER } from '../core/Config.js';
 import { SoundFX } from '../audio/SoundFX.js';
 import { TouchControls } from '../ui/TouchControls.js';
 import { GamepadReader } from '../input/GamepadHelper.js';
@@ -37,23 +37,27 @@ export class TitleScene extends Phaser.Scene {
       scanG.fillRect(0, y, VIEW_W, 1);
     }
 
-    // Animated Nick & Il Misterioso facing off on either side
-    const nickSprite = this.add.sprite(185, 506, 'nick_fighter', 0)
+    // Animated showcase pair facing off on Title Screen!
+    const leftId = ROSTER_ORDER[Phaser.Math.Between(0, ROSTER_ORDER.length - 1)];
+    const rightCandidates = ROSTER_ORDER.filter((id) => id !== leftId);
+    const rightId = rightCandidates[Phaser.Math.Between(0, rightCandidates.length - 1)];
+
+    const leftSprite = this.add.sprite(185, 506, CHARACTERS[leftId].spriteKey, 0)
       .setOrigin(116 / 256, 248 / 256)
       .setScale(1.18);
-    nickSprite.play('nick_idle');
+    leftSprite.play(`${leftId}_idle`);
 
-    const mystSprite = this.add.sprite(VIEW_W - 185, 506, 'mysterious_fighter', 0)
+    const rightSprite = this.add.sprite(VIEW_W - 185, 506, CHARACTERS[rightId].spriteKey, 0)
       .setOrigin((256 - 116) / 256, 248 / 256)
       .setFlipX(true)
       .setScale(1.18);
-    mystSprite.play('mysterious_idle');
+    rightSprite.play(`${rightId}_idle`);
 
     // Shadows
     this.add.ellipse(185, 512, 130, 22, 0x000000, 0.55).setDepth(1);
     this.add.ellipse(VIEW_W - 185, 512, 130, 22, 0x000000, 0.55).setDepth(1);
-    nickSprite.setDepth(2);
-    mystSprite.setDepth(2);
+    leftSprite.setDepth(2);
+    rightSprite.setDepth(2);
 
     // Bold Arcade Logo
     this.add.text(VIEW_W / 2, 76, 'SANTA SOFIA 80 PRESENTA', {
@@ -95,7 +99,7 @@ export class TitleScene extends Phaser.Scene {
     this.add.rectangle(VIEW_W / 2, 200, 440, 28, 0x0f172a, 0.92)
       .setStrokeStyle(2, 0xf5a623)
       .setDepth(5);
-    this.add.text(VIEW_W / 2, 200, 'NICK  VS  IL MISTERIOSO  •  AL FLY', {
+    this.add.text(VIEW_W / 2, 200, `${ROSTER_ORDER.length} LOTTATORI  •  AL FLY  •  EDIZIONE ARCADE`, {
       fontFamily: '"Press Start 2P", monospace',
       fontSize: '9px',
       color: '#fde68a',

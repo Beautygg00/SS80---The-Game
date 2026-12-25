@@ -378,6 +378,7 @@ export class Fighter {
     else if (move.sfx === 'sanitizer') SoundFX.playSanitizer();
     else if (move.sfx === 'glove_snap') SoundFX.playGloveSnap();
     else if (move.sfx === 'throw') SoundFX.playThrow();
+    else if (move.sfx === 'clash') SoundFX.playClash();
     else if (move.sfx === 'heavy') SoundFX.playSwing(true);
     else if (move.sfx === 'light' || move.sfx === 'slap') SoundFX.playSwing(false);
 
