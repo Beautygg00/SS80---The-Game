@@ -3,6 +3,7 @@ import { GAME_CONFIG, CONTROLS_HELP } from '../core/Config.js';
 import { SoundFX } from '../audio/SoundFX.js';
 import { TouchControls } from '../ui/TouchControls.js';
 import { GamepadReader } from '../input/GamepadHelper.js';
+import { ControlsModal } from '../ui/ControlsModal.js';
 
 export class TitleScene extends Phaser.Scene {
   constructor() {
@@ -105,7 +106,7 @@ export class TitleScene extends Phaser.Scene {
     this.menuItems = [
       { label: '1G  VS  CPU', mode: '1p', color: 0x38bdf8 },
       { label: '2G  SFIDA LOCALE', mode: '2p', color: 0xf5a623 },
-      { label: 'COMANDI E MOSSE', mode: 'help', color: 0x94a3b8 },
+      { label: 'COMANDI', mode: 'help', color: 0x38bdf8 },
     ];
 
     this.buttons = this.menuItems.map((item, idx) => {
@@ -171,6 +172,18 @@ export class TitleScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-W', () => this._moveMenu(-1));
     this.input.keyboard.on('keydown-DOWN', () => this._moveMenu(1));
     this.input.keyboard.on('keydown-S', () => this._moveMenu(1));
+    this.input.keyboard.on('keydown-LEFT', () => {
+      if (this.helpModal) { SoundFX.playMenuMove(); this.helpModal.toggleTab(); }
+    });
+    this.input.keyboard.on('keydown-RIGHT', () => {
+      if (this.helpModal) { SoundFX.playMenuMove(); this.helpModal.toggleTab(); }
+    });
+    this.input.keyboard.on('keydown-A', () => {
+      if (this.helpModal) { SoundFX.playMenuMove(); this.helpModal.toggleTab(); }
+    });
+    this.input.keyboard.on('keydown-D', () => {
+      if (this.helpModal) { SoundFX.playMenuMove(); this.helpModal.toggleTab(); }
+    });
     this.input.keyboard.on('keydown-ENTER', () => this._confirmSelection());
     this.input.keyboard.on('keydown-SPACE', () => this._confirmSelection());
     this.input.keyboard.on('keydown-ESC', () => this._closeHelp());
@@ -187,10 +200,19 @@ export class TitleScene extends Phaser.Scene {
   update() {
     const p1 = this.padReader.read(this, 0);
     if (!p1.connected) return;
+    if (this.helpModal) {
+      if (p1.leftJustPressed || p1.rightJustPressed || p1.stageJustPressed) {
+        SoundFX.playMenuMove();
+        this.helpModal.toggleTab();
+      }
+      if (p1.backJustPressed || p1.confirmJustPressed) {
+        this._closeHelp();
+      }
+      return;
+    }
     if (p1.upJustPressed) this._moveMenu(-1);
     if (p1.downJustPressed) this._moveMenu(1);
     if (p1.confirmJustPressed) this._confirmSelection();
-    if (p1.backJustPressed && this.helpModal) this._closeHelp();
   }
 
   _moveMenu(dir) {
@@ -234,84 +256,14 @@ export class TitleScene extends Phaser.Scene {
   }
 
   _openHelp() {
-    const { VIEW_W, VIEW_H } = GAME_CONFIG;
-    const container = this.add.container(0, 0).setDepth(50);
-
-    const backdrop = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x020617, 0.86)
-      .setInteractive();
-    const panel = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 880, 470, 0x0f172a, 0.98)
-      .setStrokeStyle(4, 0xf5a623);
-
-    const header = this.add.text(VIEW_W / 2, 86, 'COMANDI E MOSSE SPECIALI', {
-      fontFamily: '"Russo One", sans-serif',
-      fontSize: '28px',
-      color: '#fbbf24',
-    }).setOrigin(0.5);
-
-    const ctrlText = this.add.text(
-      VIEW_W / 2,
-      152,
-      `${CONTROLS_HELP.p1}\n${CONTROLS_HELP.p2}\n${CONTROLS_HELP.pad}\n\nTRUCCHI: Doppio tap Avanti/Indietro = SCATTO • Concatena Leggero → Pesante → Special!`,
-      {
-        fontFamily: '"Press Start 2P", monospace',
-        fontSize: '7.5px',
-        color: '#e2e8f0',
-        align: 'center',
-        lineSpacing: 8,
-      }
-    ).setOrigin(0.5);
-
-    const nickMoves = this.add.text(104, 224, [
-      "NICK — L'HUSTLER",
-      '──────────────────────────',
-      'F / □ : Jab Veloce (S+F basso)',
-      'G / ○ : Bomba di Cannone',
-      'S+G   : Spazzata (Atterra!)',
-      'R / × : ALLACCIATEVI! (Cinture)',
-      'T / R2: PIOGGIA DI EURO',
-      'E / △ : SNICKITY SNICK! (Fantasma)',
-    ].join('\n'), {
-      fontFamily: '"Press Start 2P", monospace',
-      fontSize: '7.5px',
-      color: '#fde68a',
-      lineSpacing: 11,
+    if (this.helpModal) return;
+    this.helpModal = new ControlsModal(this, () => {
+      this.helpModal = null;
     });
-
-    const mystMoves = this.add.text(534, 224, [
-      'IL MISTERIOSO — SEGRETAMENTE JUAN',
-      '──────────────────────────',
-      'F / J : Schiaffo Sterile',
-      'G / K : Cartellata da Protesta',
-      'Giù+Pesante: Spazzata Birkenstock',
-      'R / U : HO SMESSO! (Sigaretta/Bott.)',
-      'T / I : RAFFICA DI GUANTI (3 colpi)',
-      'E / O : IGIENIZZATO! (Mega-Raggio)',
-    ].join('\n'), {
-      fontFamily: '"Press Start 2P", monospace',
-      fontSize: '7.5px',
-      color: '#bae6fd',
-      lineSpacing: 11,
-    });
-
-    const closeBtn = this.add.rectangle(VIEW_W / 2, 480, 240, 40, 0xf5a623)
-      .setInteractive({ useHandCursor: true });
-    const closeLbl = this.add.text(VIEW_W / 2, 480, 'CHIUDI [ESC]', {
-      fontFamily: '"Press Start 2P", monospace',
-      fontSize: '11px',
-      color: '#0f172a',
-    }).setOrigin(0.5);
-
-    closeBtn.on('pointerdown', () => this._closeHelp());
-    backdrop.on('pointerdown', () => this._closeHelp());
-
-    container.add([backdrop, panel, header, ctrlText, nickMoves, mystMoves, closeBtn, closeLbl]);
-    this.helpModal = container;
   }
 
   _closeHelp() {
     if (!this.helpModal) return;
-    SoundFX.playMenuMove();
-    this.helpModal.destroy();
-    this.helpModal = null;
+    this.helpModal.close();
   }
 }

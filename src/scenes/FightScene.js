@@ -6,6 +6,7 @@ import { FighterAI, DIFFICULTY_PRESETS } from '../ai/FighterAI.js';
 import { SoundFX } from '../audio/SoundFX.js';
 import { TouchControls } from '../ui/TouchControls.js';
 import { GamepadReader } from '../input/GamepadHelper.js';
+import { ControlsModal } from '../ui/ControlsModal.js';
 
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -505,14 +506,17 @@ export class FightScene extends Phaser.Scene {
 
     // ── Bottom Controls Strip ────────────────────────────────────────────────
     hud(this.add.rectangle(VIEW_W / 2, VIEW_H - 14, VIEW_W, 28, 0x050814, 0.8), 100);
-    const barText = this.mode === '1p'
+    this._pcBarText = this.mode === '1p'
       ? `${CONTROLS_HELP.p1}  |  H Hitbox • M Audio • Esc Pausa`
       : 'G1: WASD F/G/C R/T E  |  G2: Frecce J/K/L U/I O  |  2x Scatto • H Hitbox • M Audio • Esc Pausa';
-    hud(this.add.text(VIEW_W / 2, VIEW_H - 14, barText, {
+    this._psBarText = 'PS4/PS5: □ Leggero • ○ Pesante • × SP1 • L2/R2 SP2 • L1/R1 Parata • △ Super • OPTIONS Pausa';
+    this.bottomBarText = hud(this.add.text(VIEW_W / 2, VIEW_H - 14, this._pcBarText, {
       fontFamily: '"Press Start 2P", monospace',
       fontSize: '7px',
       color: '#cbd5e1',
     }).setOrigin(0.5), 101);
+    this._showingPadHint = false;
+    this.controlsModal = null;
   }
 
   _startRound() {
@@ -835,9 +839,25 @@ export class FightScene extends Phaser.Scene {
 
   update(time, delta) {
     const dtMs = Math.min(delta, 40);
+    // Switch bottom strip automatically if a PlayStation/gamepad controller is connected
+    const padConnected = !!this.input.gamepad?.getPad(0);
+    if (padConnected !== this._showingPadHint && this.bottomBarText) {
+      this._showingPadHint = padConnected;
+      this.bottomBarText.setText(padConnected ? this._psBarText : this._pcBarText);
+    }
+
     if (this.isPaused) {
-      // Still allow unpausing via Gamepad Options button
-      this._readGamepadInput(0);
+      const p1 = this.padReader.read(this, 0);
+      if (this.controlsModal) {
+        if (p1.leftJustPressed || p1.rightJustPressed || p1.stageJustPressed) {
+          SoundFX.playMenuMove();
+          this.controlsModal.toggleTab();
+        } else if (p1.backJustPressed || p1.confirmJustPressed || p1.pauseJustPressed) {
+          this.controlsModal.close();
+        }
+      } else if (p1.pauseJustPressed || p1.backJustPressed) {
+        this._togglePause();
+      }
       return;
     }
 
@@ -1254,6 +1274,10 @@ export class FightScene extends Phaser.Scene {
 
   _togglePause() {
     if (this.phase === 'match_over') return;
+    if (this.controlsModal) {
+      this.controlsModal.close();
+      return;
+    }
     this.isPaused = !this.isPaused;
     if (!this.isPaused) {
       this._clearOverlay(this.pauseItems);
@@ -1273,8 +1297,8 @@ export class FightScene extends Phaser.Scene {
     };
 
     ui(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x020617, 0.76).setInteractive(), 170);
-    ui(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 390, 316, 0x0f172a, 0.97).setStrokeStyle(3, 0xf5a623), 171);
-    ui(this.add.text(VIEW_W / 2, VIEW_H / 2 - 106, 'PAUSA', {
+    ui(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 396, 374, 0x0f172a, 0.97).setStrokeStyle(3, 0xf5a623), 171);
+    ui(this.add.text(VIEW_W / 2, VIEW_H / 2 - 142, 'PAUSA', {
       fontFamily: '"Russo One", sans-serif',
       fontSize: '34px',
       color: '#fde047',
@@ -1282,7 +1306,7 @@ export class FightScene extends Phaser.Scene {
 
     const makeBtn = (y, label, fill, cb) => {
       const b = ui(
-        this.add.rectangle(VIEW_W / 2, y, 286, 44, fill)
+        this.add.rectangle(VIEW_W / 2, y, 296, 42, fill)
           .setStrokeStyle(2, 0x94a3b8)
           .setInteractive({ useHandCursor: true }),
         173
@@ -1300,8 +1324,14 @@ export class FightScene extends Phaser.Scene {
       });
     };
 
-    makeBtn(VIEW_H / 2 - 36, 'RIPRENDI [ESC]', 0xf5a623, () => this._togglePause());
-    makeBtn(VIEW_H / 2 + 20, 'RICOMINCIA SFIDA', 0x1e293b, () => {
+    makeBtn(VIEW_H / 2 - 74, 'RIPRENDI [ESC]', 0xf5a623, () => this._togglePause());
+    makeBtn(VIEW_H / 2 - 20, 'COMANDI (PC / PS)', 0x0c4a6e, () => {
+      if (this.controlsModal) return;
+      this.controlsModal = new ControlsModal(this, () => {
+        this.controlsModal = null;
+      });
+    });
+    makeBtn(VIEW_H / 2 + 34, 'RICOMINCIA SFIDA', 0x1e293b, () => {
       this.isPaused = false;
       this.scene.restart({
         mode: this.mode,
@@ -1311,8 +1341,8 @@ export class FightScene extends Phaser.Scene {
         stageId: this.stageId,
       });
     });
-    makeBtn(VIEW_H / 2 + 76, 'CAMBIA LOTTATORE', 0x1e293b, () => this._goToSelect());
-    makeBtn(VIEW_H / 2 + 132, 'MENU PRINCIPALE', 0x1e293b, () => this._goToTitle());
+    makeBtn(VIEW_H / 2 + 88, 'CAMBIA LOTTATORE', 0x1e293b, () => this._goToSelect());
+    makeBtn(VIEW_H / 2 + 142, 'MENU PRINCIPALE', 0x1e293b, () => this._goToTitle());
   }
 
   _goToSelect() {
